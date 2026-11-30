@@ -112,9 +112,10 @@ homelab/
 ├── docs/                         # (~126k tokens at the full-map baseline; Japanese except this map)
 │   ├── README.md                 # entry point: current design, operations, decisions, history
 │   ├── CODEBASE_MAP.md            # code navigation (this document)
-│   ├── adr/                      # 0001-0016 + README (Webapp, Hermes NFS and coding CLI exceptions)
+│   ├── adr/                      # 0001-0019 + README (Webapp, Hermes NFS, coding CLI exceptions, WAN DS-Lite)
 │   ├── architecture/target-state.md  # current design + unmet goals
 │   ├── network/target-zones.md    # current network specification
+│   ├── network/wan-ipoe-dslite.md # planned WAN IPoE / Xpass DS-Lite migration runbook (ADR-0019)
 │   ├── operations/               # application-lifecycle, apps-vm-recovery, apps-vm-tailnet, dgx-storage,
 │   │                             # hermes-agent, hermes-agent-backup, hf-downloader, homepage, nfs-export, open-webui,
 │   │                             # ups-nut (UPS tests/planned shutdown), scratch-storage, hermes-share, proxmox-host-recovery, searxng, sparkdash, tiered-storage, smb-performance-troubleshooting
@@ -282,6 +283,7 @@ Conventions: project name `homelab-<dir>`; all join external network `homelab_fr
 - Host OS, NIC, pool layout and Proxmox storage: see the [pve1 recovery runbook](operations/proxmox-host-recovery.md) for values confirmed on 2026-10-12 and items still unconfirmed.
 - `files/infrastructure/storage/mover.sh`: runs on **pve1** (cron 05:00): rsync SSD cache (`/mnt/cache-sata`) → `/mnt/tank-gen2/data/shared`, verify, delete source, then ZFS snapshot (14 daily/8 weekly/12 monthly). `mover.logrotate`.
 - Zones: VLAN 10 Server `192.168.10.0/24`, 20 Trusted, 30 IoT, 40 Guest (VLAN 11 and 63 abolished). Key hosts: router `.1`, pve1 `.11`, Apps VM `.101`, gateway `.102`, ElastiFlow `.103`, Hermes Agent VM `.104`, Hermes Runner VM `.105`, stashPadDev `.41`, DGX Sparks `.51`/`.52`. The Agent/Runner VMs are off-tailnet; operators reach them through the gateway subnet route.
+- IX2215 WAN: currently upstream DHCP with local NAPT. [ADR-0019](adr/0019-wan-ipoe-xpass-ds-lite.md) plans en光 cross IPv6 IPoE (DHCPv6-PD) + Xpass DS-Lite (`Tunnel0.0` to AFTR `dgw.xpass.jp`, no local NAPT); the delegated `/64` sits only on BVI10 as tunnel source with no RA/DHCPv6 server and all IPv6 input denied, so LAN zones stay IPv4-only. Not yet applied; follow the [WAN migration runbook](network/wan-ipoe-dslite.md), then sync `config.txt`.
 - IX2215 policy: Trusted may initiate to Server and IoT, with replies via dynamic filters; unsolicited reverse and Guest inter-zone traffic are blocked. Port 8 is the AP's tagged four-VLAN trunk; keep its untagged base interface out of bridge groups (the network README records an ARP failure when it shared Guest's bridge).
 
 ## 4. Data Flow

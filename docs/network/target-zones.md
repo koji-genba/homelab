@@ -131,6 +131,11 @@ routerのRA、DHCPv6、IPv6 forwardingの明示的な無効化と、各zoneのIP
 [#32](https://github.com/koji-genba/homelab/issues/32)（open）で追跡中であり、4ゾーン化の完了とは別に扱う。
 将来IPv6を再導入する場合は、IPv4と同等のゾーンポリシーを設計した新しいADRを先に作成する。
 
+2026-11-30補足: [ADR-0019](../adr/0019-wan-ipoe-xpass-ds-lite.md)により、WANをIPv6 IPoEとXpass DS-Liteへ
+切り替える（未反映）。IX2215はWANと、トンネル送信元としてBVI10だけでIPv6を有効化する。BVI10には
+RA・DHCPv6 serverを設定せず、IPv6入力を全拒否するため、各zoneはIPv4のみのままである。
+手順は[WANのIPoE / DS-Lite移行手順](wan-ipoe-dslite.md)。
+
 ## 手動変更記録
 
 反映時は以下を埋め、running/startup configの差分とともに保存する。

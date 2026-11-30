@@ -18,6 +18,17 @@
 `GigaEthernet0.0`がDHCPで上流へ接続し、default routeを受信する。NAPTとhairpinningを有効化し、
 NAPT tableは最大16,384 entries、timeoutはTCP 3600秒、UDP 1800秒、DNS 30秒としている。
 
+### WAN移行（予定、未反映）
+
+[ADR-0019](../../../docs/adr/0019-wan-ipoe-xpass-ds-lite.md)により、WANをen光クロス（10G、ONU直結）の
+IPv6 IPoE（DHCPv6-PD）と、クロスパス（Xpass）のDS-Lite（AFTR `dgw.xpass.jp`）によるIPv4接続へ
+切り替える。IX2215側のNAPTはやめ、IPv4 default routeを`Tunnel0.0`へ向ける。委任prefixの`/64`は
+トンネル送信元としてBVI10にだけ付け、RAとDHCPv6 serverは設定せずIPv6入力を全拒否するため、
+LAN各ゾーンはIPv4のみのままとなる。
+
+投入・確認・rollbackは[WANのIPoE / DS-Lite移行手順](../../../docs/network/wan-ipoe-dslite.md)に従う。
+上の記述と`config.txt`は、実機へ反映して`write memory`するまで変更前の保存構成を表す。
+
 ## VLANとDHCP
 
 | VLAN | Zone | Subnet / gateway | DHCP pool | Lease |

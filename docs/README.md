@@ -45,6 +45,7 @@
 
 - [ネットワークゾーン仕様](network/target-zones.md): Server、Trusted、IoT、Guestの境界と到達性、移行確認記録。
 - [network README](../files/infrastructure/network/README.md): IX2215の設定基準と`config.txt`の管理方法。
+- [WANのIPoE / DS-Lite移行手順](network/wan-ipoe-dslite.md): en光クロスのIPv6 IPoEとXpass DS-Liteへの切替の投入・確認・rollback（未反映）。[ADR-0019](adr/0019-wan-ipoe-xpass-ds-lite.md)。
 
 ## 設計判断
 
