@@ -109,6 +109,15 @@
         - not (application_cutover_confirmed | default(false) | bool)
         - "'homelab-apps.service' in ansible_facts.services"
 
+    - name: Stop any partially started Compose projects before read-only remount
+      # A failed ExecStart skips ExecStop. This is safe to repeat after a
+      # successful stop and must succeed before storage changes mount mode.
+      ansible.builtin.command: /usr/local/sbin/homelab-compose-down all
+      changed_when: true
+      when:
+        - not (application_cutover_confirmed | default(false) | bool)
+        - "'homelab-apps.service' in ansible_facts.services"
+
   roles:
     - base
     - docker

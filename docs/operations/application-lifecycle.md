@@ -174,11 +174,51 @@ pendingへの追加は起動成功時だけなので、失敗してもpauseが�
 pauseと`/var/lib/homelab/reconcile.pending`を別々に確認し、既存retryと
 `deployments.log`・起動失敗の原因を調べてから再開を判断する。
 
-アプリを停止してread-onlyへ戻す場合は、先に`homelab-apps.service`を停止する。
-Ansibleのpre-taskも同じ順序を強制し、ExecStopが失敗した状態でNFSをremountしない。
+アプリを停止してread-onlyへ戻す場合は、先に`homelab-apps.service`を停止し、
+`sudo /usr/local/sbin/homelab-compose-down all`の成功を確認する。起動失敗で`ExecStop`が
+実行されずに残ったcontainerも、これで停止する。Ansibleのpre-taskも同じ順序で停止し、
+停止処理が失敗した場合はNFSのremount前に中断する。
 
 変更後はGatus、Discord通知、Healthchecks.ioのdead-man、対象applicationのread/writeを確認し、
 `deployments.log`のSHA/digestとGit宣言を照合する。
+
+## 起動時に一部のprojectが失敗したとき
+
+2026-12-01のApps VM再起動では、SearXNGのnetwork checkがタイムアウトし、当時の起動helperが
+そこで中断したため、sparkDash・hf-downloader・Homepage・Gatusが停止したままになった。
+
+`homelab-compose-up all`は`compose up`が失敗したproject名と終了コードをjournalに残し、
+残りのprojectを順に試した後で非0を返す。Caddy（`edge`）が失敗しても、後続のcontainer起動に
+Caddyは不要なので続行する。DNS・SMBを起動でき、Gatusも起動を試行できる。
+cutover、NFS mount guard、共有networkの確認では、全projectに必要な前提が欠けていれば中断する。
+Composeファイルの欠落や設定・digestの検証失敗でもその場で中断する。各projectを起動する前に
+必要な構成と固定digestを確認するためである。共有networkの作成はAnsibleが担う。
+
+Debian 13のsystemd 257では、`Type=oneshot`で`Restart=on-failure`を使える。
+`ExecStart`が失敗すると`ExecStop`は実行されないため、先に起動したcontainerは次の試行まで動作を続ける。
+`RemainAfterExit=yes`により、全projectの起動が成功するとunitは`active (exited)`になり、
+通常の停止では`ExecStop`が実行される。自動再試行では30秒待ってmount guardからやり直し、
+起動済みprojectにも通常の`compose up`を行う。仕様は
+[systemd.service(5)](https://manpages.debian.org/trixie/systemd/systemd.service.5.en.html)を参照。
+依存unitのmount guard自体が先に失敗した場合は、Apps unitの`ExecStart`に到達しない。
+その場合はmount guardのjournalを確認し、原因を解消してからApps unitを起動する。
+
+各起動の上限は90分（12 project × 300秒の待機に、設定検証やimage取得等の時間を加味）。
+6時間の開始制限枠に初回を含む3回の起動が収まり、4回目が拒否されるとunitは
+`failed`（`start-limit-hit`）のまま残る。制限期間が経過しても起動は自動で再開しない。
+[systemd.unit(5)](https://manpages.debian.org/trixie/systemd/systemd.unit.5.en.html)
+
+`journalctl -u homelab-apps.service -b`で起動失敗とproject名を確認する。原因を解消してから、
+Apps VMで`sudo systemctl reset-failed homelab-apps.service`で開始回数をリセットし、
+`sudo systemctl start homelab-apps.service`で全体を再試行する。Healthchecksのtimerは独立して動き、
+mount guardまたはApps unitのactive確認に失敗するとpingを送らない。外部のHealthchecks.ioは
+設定されたperiodとgraceを過ぎてもpingが届かないことで検知する。Gatusが起動できない場合も
+この経路で検知できる。
+
+reconcileとrollbackは従来どおり単一projectを起動し、非0時はそれぞれpendingへ記録、
+または失敗を記録してpauseを保持する。Ansibleがruntime入力変更時に直接実行する
+強制再作成の`all`も、起動失敗があれば他projectを試した後でtaskが失敗する。
+systemdの再試行設定は`homelab-apps.service`からの起動に適用される。helperとunitの更新はAnsibleで反映する。
 
 ## dead-man pingが止まる条件
 

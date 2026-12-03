@@ -25,6 +25,18 @@ esac
 
 /usr/local/sbin/homelab-mount-guard
 
+mode="$1"
+if test "$mode" = all; then
+  # Ansible creates the external network shared by every project.
+  docker network inspect homelab_frontend >/dev/null
+fi
+
+set -- up -d --wait --wait-timeout {{ compose_wait_timeout_seconds | default(120) | int }}
+if test "${HOMELAB_FORCE_RECREATE:-false}" = true; then
+  set -- "$@" --force-recreate
+fi
+
+status=0
 for project in $projects; do
   file="$compose_root/$project/compose.yaml"
   test -r "$file" || { echo "missing Compose project: $file" >&2; exit 1; }
@@ -42,9 +54,13 @@ for project in $projects; do
       exit 1
     }
   fi
-  if test "${HOMELAB_FORCE_RECREATE:-false}" = true; then
-    compose up -d --wait --wait-timeout {{ compose_wait_timeout_seconds | default(120) | int }} --force-recreate
+  if compose "$@"; then
+    continue
   else
-    compose up -d --wait --wait-timeout {{ compose_wait_timeout_seconds | default(120) | int }}
+    rc=$?
   fi
+  test "$mode" = all || exit "$rc"
+  echo "failed to start Compose project: $project (exit $rc)" >&2
+  status=1
 done
+exit "$status"
