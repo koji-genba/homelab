@@ -58,7 +58,7 @@ jobs:
         run: make ansible-bootstrap-paths-test
       - name: Gateway advertisement and Terraform approval contract
         run: make gateway-routes-test
-      - name: Compose reconcile bind-mount regression
+      - name: Compose startup and reconcile regression
         run: make compose-reconcile-fixture
       - name: Toolbox arbitrary UID/GID regression
         run: make toolbox-uid-test

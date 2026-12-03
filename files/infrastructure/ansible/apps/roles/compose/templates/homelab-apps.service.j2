@@ -5,11 +5,17 @@ Requires=docker.service homelab-mount-guard.service{{ legacy_addr_dep }}
 PartOf=docker.service
 After=docker.service homelab-mount-guard.service network-online.target{{ legacy_addr_dep }}
 Wants=network-online.target
+StartLimitIntervalSec=6h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/homelab-compose-up all
 ExecStop=/usr/local/sbin/homelab-compose-down all
+Restart=on-failure
+RestartSec=30s
+# Twelve sequential Compose waits can take up to an hour at 300s each.
+TimeoutStartSec=90min
 TimeoutStopSec={{ compose_wait_timeout_seconds | default(120) | int }}
 RemainAfterExit=yes
 

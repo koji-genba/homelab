@@ -36,6 +36,11 @@ networkを確認・作成し、project起動前にNFS mount guardを成功させ
 systemdの`homelab-apps.service`を唯一の起動主体とすることで、Dockerがboot時に未検証のlocal directoryを
 bind mountして復旧することを防ぐ。
 
+`homelab-compose-up all`は、各projectの`compose up`が失敗しても後続を試し、失敗したproject名を
+標準エラーに出力して最終的に非0で終了する。cutover・mount guard・共有networkの確認と、各projectの
+設定・digestの検証に失敗した場合はその場で中断する。起動時の自動再試行と上限到達後の復旧は
+[アプリケーションのライフサイクル](../../../docs/operations/application-lifecycle.md#起動時に一部のprojectが失敗したとき)を参照する。
+
 `SECRETS_DIR`はAnsible secrets roleが生成したfileを指す。このtreeに平文の値を置かない。各projectの
 literalな`image:`がimageのsource of truthであり、Dependabotはproject単位のupdateを作成できる。
 cutover前に限りtagを許可する。lifecycle helperは`docker compose config --images`を実行し、application
