@@ -1635,6 +1635,9 @@ Runner の `runner_inventory_npm_roots`（prefix/lib/node_modules）、`runner_i
 
 初回成功は基準を保存するだけ。以後「Runner: IaC の外で変化がありました（追加 N / 消滅 M）」
 と通知し、`+` は追加、`-` は消滅を示す。
+項目と残件表示は1つのコードブロック内にまとめ、TAB は半角空白2つにする。
+制御文字は `?`、バッククォートは `'` に置換する。各項目行は最大220文字とし、
+長い名前は `…` で省略するが、末尾の SHA-256 は64桁すべて残す。
 版・ハッシュ・Git status が変わると旧記録の消滅と新記録の追加になる。各方向最大3件を表示し、
 残件は「… ほか N 件（Agent の snapshot を確認）」と表示する。完全な直近成功 snapshot は Agent の
 `/var/lib/homelab-agent/runner-drift.json` に保持する（履歴保管はしない）。

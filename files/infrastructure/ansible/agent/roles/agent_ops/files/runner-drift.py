@@ -32,12 +32,23 @@ def changes(previous, current, excludes):
     added, removed = sorted(new - old), sorted(old - new)
     if not added and not removed:
         return []
-    # Bound Discord messages, escape untrusted names, suppress mention expansion.
-    lines = [f'Runner: IaC の外で変化がありました（追加 {len(added)} / 消滅 {len(removed)}）']
+    # Bound Discord messages and keep untrusted names inside one code fence.
+    lines = [f'Runner: IaC の外で変化がありました（追加 {len(added)} / 消滅 {len(removed)}）', '```']
     for mark, entries in (('+', added), ('-', removed)):
-        lines.extend(mark + ' ' + json.dumps(s, ensure_ascii=True)[:220] for s in entries[:3])
+        for entry in entries[:3]:
+            display = ''.join('?' if ord(c) < 32 or 127 <= ord(c) <= 159
+                              or c in '\u2028\u2029' else "'" if c == '`' else c
+                              for c in entry.replace('\t', '  '))
+            if len(display) > 218:
+                # Fingerprints end the inventory row; retain them even for long names.
+                _, separator, digest = display.rpartition('  sha256=')
+                suffix = (separator + digest if separator and len(digest) == 64
+                          and all(c in '0123456789abcdef' for c in digest) else '')
+                display = display[:217 - len(suffix)] + '…' + suffix
+            lines.append(mark + ' ' + display)
         if len(entries) > 3:
             lines.append(f'{mark} … ほか {len(entries) - 3} 件（Agent の snapshot を確認）')
+    lines.append('```')
     return ['\n'.join(lines)]
 
 
