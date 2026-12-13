@@ -1,0 +1,19 @@
+---
+# Run after package installation: a headless Runner needs no mDNS, and Avahi's
+# random UDP listeners would produce inventory drift after every restart.
+- name: Gather installed packages for optional Runner services
+  ansible.builtin.package_facts:
+    manager: auto
+
+# Debian's avahi-daemon package supplies both units. Skip absent installations
+# instead of trying to stop nonexistent units. Stop the activation socket first.
+- name: Stop disable and mask Avahi units on the runner
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    masked: true
+    state: stopped
+    enabled: false
+  loop:
+    - avahi-daemon.socket
+    - avahi-daemon.service
+  when: "'avahi-daemon' in ansible_facts.packages"

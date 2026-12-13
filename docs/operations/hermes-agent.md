@@ -1614,6 +1614,11 @@ Agent ホストの root が `homelab-runner-drift.timer`（毎時、Persistent�
 Hermes コンテナ内の agent-job no_agent cron とは独立しており、LLM は使わない。
 Runner に webhook や通知資格情報を配らない。
 
+Runner は headless サーバーで mDNS を使わないため（Avahi は Chromium の推奨パッケージとして入る）、Ansible の runner role で
+`avahi-daemon.service` と再起動の起点になる `avahi-daemon.socket` を停止・無効化・mask する
+（パッケージ未導入時はスキップ）。LAN への mDNS 公開を止め、Avahi の起動ごとに変わる
+UDP 待受ポートによる再起動後の誤検知を防ぐ。
+
 | 対象 | 記録内容 |
 | --- | --- |
 | 恒久 user unit | `~/.config/systemd/user`、`user.control`、`~/.local/share/systemd/user` のファイル名・SHA256、リンク先（*.wants も含む）。`/run` の transient job は対象外 |
@@ -1630,6 +1635,9 @@ Runner の `runner_inventory_npm_roots`（prefix/lib/node_modules）、`runner_i
 
 初回成功は基準を保存するだけ。以後「Runner: IaC の外で変化がありました（追加 N / 消滅 M）」
 と通知し、`+` は追加、`-` は消滅を示す。
+項目と残件表示は1つのコードブロック内にまとめ、TAB は半角空白2つにする。
+制御文字は `?`、バッククォートは `'` に置換する。各項目行は最大220文字とし、
+長い名前は `…` で省略するが、末尾の SHA-256 は64桁すべて残す。
 版・ハッシュ・Git status が変わると旧記録の消滅と新記録の追加になる。各方向最大3件を表示し、
 残件は「… ほか N 件（Agent の snapshot を確認）」と表示する。完全な直近成功 snapshot は Agent の
 `/var/lib/homelab-agent/runner-drift.json` に保持する（履歴保管はしない）。

@@ -39,7 +39,7 @@ class Drift(unittest.TestCase):
         second = snap('npx\tpkg\t1.2.3', 'listen\ttcp\t0.0.0.0:22')
         messages = monitor.transition(state, second, 30, 21600, [])[1]
         self.assertEqual(messages, ['Runner: IaC の外で変化がありました（追加 1 / 消滅 1）\n'
-                                    '+ "npx\\tpkg\\t1.2.3"\n- "unit\\tmf.service"'])
+                                    '```\n+ npx  pkg  1.2.3\n- unit  mf.service\n```'])
         excludes = ['listen\ttcp\t0.0.0.0:22', 'listen\ttcp\t[[]::]:22']
         self.assertEqual(monitor.changes(snap(), snap(*excludes[:1], 'listen\ttcp\t[::]:22'), excludes), [])
         self.assertTrue(monitor.changes(snap(), snap('listen\ttcp\t0.0.0.0:8766'), excludes))
@@ -86,9 +86,17 @@ class Drift(unittest.TestCase):
                     self.assertEqual(json.loads(path.read_text())['snapshot'], snap('new'))
 
     def test_notice_limits_and_mentions(self):
-        message = monitor.changes(snap(*('old' + str(i) for i in range(30))),
-                                  snap(*('@everyone' + 'x' * 1000 + str(i) for i in range(30))), [])[0]
+        message = monitor.changes(snap(*('old' + '旧' * 16000 + str(i) for i in range(30))),
+                                  snap(*('@everyone' + '新' * 16000 + str(i) for i in range(30))), [])[0]
         self.assertLess(len(message), 2000)
+        self.assertLess(len(message.encode('utf-16-le')) // 2, 2000)
+        lines = message.splitlines()
+        self.assertEqual(lines[1], '```')
+        self.assertEqual(lines[-1], '```')
+        self.assertEqual(len(lines[2:-1]), 8)
+        self.assertTrue(all(len(line) <= 220 for line in lines[2:-1]))
+        self.assertTrue(all(line.endswith('…') for line in lines[2:5] + lines[6:9]))
+        self.assertTrue(all(line.startswith('- ') for line in lines[6:10]))
         self.assertIn('+ … ほか 27 件（Agent の snapshot を確認）', message)
         self.assertIn('- … ほか 27 件（Agent の snapshot を確認）', message)
         with patch.dict(os.environ, {'OPERATOR_WEBHOOK_URL': 'https://fixture.invalid'}):
@@ -96,6 +104,28 @@ class Drift(unittest.TestCase):
                 monitor.notify(message)
                 payload = json.loads(send.call_args.args[0].data)
                 self.assertEqual(payload['allowed_mentions'], {'parse': []})
+
+    def test_notice_sanitizes_names_and_preserves_hashes(self):
+        digest = '0123456789abcdef' * 4
+        controls = ''.join(chr(i) for i in (*range(32), *range(127, 160)) if i != 9)
+        name = '日本語```\n\r' + controls
+        item = f'unit\t{name}\tsha256={digest}'
+        for previous, current, mark in ((snap(), snap(item), '+'), (snap(item), snap(), '-')):
+            with self.subTest(mark=mark):
+                message = monitor.changes(previous, current, [])[0]
+                lines = message.splitlines()
+                self.assertEqual(lines[1:], ['```',
+                    f"{mark} unit  日本語'''??" + '?' * len(controls) + f'  sha256={digest}', '```'])
+                self.assertEqual(message.count('```'), 2)
+                self.assertNotIn('\t', message)
+                self.assertNotIn('\\t', message)
+        long_item = f'unit\t{"長" * 1000}\tsha256={digest}'
+        new_long_item = f'unit\t{"新" * 1000}\tsha256={digest}'
+        message = monitor.changes(snap(long_item), snap(new_long_item), [])[0]
+        for line, mark in zip(message.splitlines()[2:4], ('+', '-')):
+            self.assertTrue(line.startswith(f'{mark} unit  '))
+            self.assertTrue(line.endswith(f'…  sha256={digest}'))
+            self.assertEqual(len(line), 220)
 
     def test_listener_addresses(self):
         raw = '\n'.join(f'{proto} {state} 0 128 {address} *:*' for proto, state, address in (
@@ -185,6 +215,16 @@ class Drift(unittest.TestCase):
         self.assertNotIn('agent_stack_ssh_key_dir', task)
         self.assertIn('runner_drift.yml', (ROLES / 'agent_ops/tasks/main.yml').read_text())
         self.assertIn('inventory.yml', (ROLES / 'runner/tasks/main.yml').read_text())
+        main = yaml.safe_load((ROLES / 'runner/tasks/main.yml').read_text())
+        imports = [task['ansible.builtin.import_tasks'] for task in main]
+        self.assertLess(imports.index('chromium.yml'), imports.index('services.yml'))
+        services = yaml.safe_load((ROLES / 'runner/tasks/services.yml').read_text())
+        self.assertIn('ansible.builtin.package_facts', services[0])
+        avahi = services[1]
+        self.assertEqual(avahi['ansible.builtin.systemd_service'],
+                         dict(name='{{ item }}', masked=True, state='stopped', enabled=False))
+        self.assertEqual(avahi['loop'], ['avahi-daemon.socket', 'avahi-daemon.service'])
+        self.assertEqual(avahi['when'], "'avahi-daemon' in ansible_facts.packages")
         self.assertIn('runner-drift-fixture', (ROOT / '.github/workflows/validate.yml').read_text())
 
 
