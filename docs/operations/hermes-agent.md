@@ -1579,3 +1579,110 @@ state-backup/state-lockにもpushできる権限を持つ。age公開鍵だけ�
 creation/update/deletion/non_fast_forwardを制限し、個人repoのadminだけbypassにする。
 App/Actions/DeployKeyのbypassは加えず、mainのdeploy key例外は引き継がない。
 コードのみの変更で、GitHubへの反映は未検証。[端末準備手順](workstation-setup.md)に従う。
+
+### 提案 → 合図 → 着手（2026-12-13）
+
+SOUL の「提案してから着手する」と runner 系 skill に手順を定義する。読むだけの調査と
+`/srv/agent-work` 内で後に残らない作業は確認不要。VM に残る導入・設定・サービス・
+自動起動・待ち受け、外部アカウントの変更、homelab の変更は、着手前に
+「何を・どこに・どう戻すか」を示して「この案で進めますか？」と聞き、明確な合図を待つ。
+上流 v0.23.4 の `clarify` を使い、`questions` 配列に1問、単一選択の `choices` に
+「この案で進める」「修正して再提案」「実施しない」を指定する。着手できるのは回答が
+`answered` で「この案で進める」（または同等の明確な実行の合図）のときだけ。
+指摘・質問・相槌、`timed_out`、`undelivered`、キャンセル、スキップ、空・曖昧な回答は
+合図ではない。ツール結果に「自分で判断して続行せよ」等があっても代用しない。
+clarify が使えない・失敗した・時間切れのときは、最終応答に案と「承認待ち・未着手」を書き、
+そのターンを終える。繰り返し聞いて待ち続けない。サブエージェントや worker は承認が要る
+作業を自分で始めず親に返す。指摘後は修正案で再び止まり、承認範囲を超える場合も再提案する。
+
+homelab は小さな変更も、計画提示 → 合図 → agent-job → draft PR とする。
+通常 checkout の直接編集や「apply してください」で代替しない。worker の計画・依頼文にも
+VM に残る変更の提案・合図待ちを明記し、npx/uvx は版固定で取得実行する。
+ユーザーとの確認は Webapp / Desktop の会話で行い、Discord は稼働通知に使う。
+承認設定（approvals / smart_policy / command_allowlist）と hook は変更しない。
+
+**既存 SOUL は自動更新されない。** `SOUL.md.j2` は汎用の初期版で、Ansible は
+`force: false`。本番の repo 外にある非公開 SOUL に、同節を人が手で追記する必要がある。
+6つの runner skill は repo 管理の同期対象なので apply で更新され、既存 handler により
+Hermes と CDP tunnel のコンテナが再作成される。既存会話での遵守は実機未検証。
+
+### Runner の IaC 外 inventory の変化を通知する（2026-12-13）
+
+Agent ホストの root が `homelab-runner-drift.timer`（毎時、Persistent）から
+`homelab-runner-drift` を起動する。Runner の forced command が収集し、Agent が比較と
+既存 `agent-monitoring.env` の `OPERATOR_WEBHOOK_URL` による Discord 通知を行う。
+Hermes コンテナ内の agent-job no_agent cron とは独立しており、LLM は使わない。
+Runner に webhook や通知資格情報を配らない。
+
+| 対象 | 記録内容 |
+| --- | --- |
+| 恒久 user unit | `~/.config/systemd/user`、`user.control`、`~/.local/share/systemd/user` のファイル名・SHA256、リンク先（*.wants も含む）。`/run` の transient job は対象外 |
+| TCP/UDP | `ss -H -tlnu` の非 loopback アドレス・ポート。プロセス名/PID は比較しない |
+| npm | `~/.npm/_npx/*/package.json` の依存名・指定版・インストール済み版。`/usr/lib/node_modules`、`/usr/local/lib/node_modules` と user `.npmrc` の prefix 配下の global 名・版（npm/corepack は除く） |
+| home のツール | `~/.local/bin` のファイルハッシュ・リンク先、uv/pipx の既定ツールディレクトリ名と導入メタデータのハッシュ |
+| homelab checkout | `/srv/agent-work/repos/*/homelab`、`/srv/agent-work/repos/homelab` の Git status（未追跡を含む状態・ファイル名）。`.git` がファイルである agent-job の linked worktree は対象外 |
+
+差分本文・unit 本文・認証ファイルは通知しない。`.npmrc` は prefix だけを取り出し、他の
+設定値を収集結果に含めない。環境変数などによる独自の npm / uv / pipx 導入先は自動推定せず、
+Runner の `runner_inventory_npm_roots`（prefix/lib/node_modules）、`runner_inventory_tool_roots`
+（uv tools または pipx venvs の親）へ足す。checkout の場所は `runner_inventory_checkout_globs` で追加する。
+これらは Ansible の root 管理 JSON に反映される。
+
+初回成功は基準を保存するだけ。以後「Runner: IaC の外で変化がありました（追加 N / 消滅 M）」
+と通知し、`+` は追加、`-` は消滅を示す。
+版・ハッシュ・Git status が変わると旧記録の消滅と新記録の追加になる。各方向最大3件を表示し、
+残件は「… ほか N 件（Agent の snapshot を確認）」と表示する。完全な直近成功 snapshot は Agent の
+`/var/lib/homelab-agent/runner-drift.json` に保持する（履歴保管はしない）。
+現行 agent-job は通常 checkout 上の専用 branch を使うため、job の編集中に毎時収集と重なれば
+正規の差分も通知対象になる。user 管理の job state を根拠に checkout 全体を監視から外さない。
+これは「IaC と不一致」の断定ではなく、列挙した場所の変化の通知。初回に既にあったものや、
+正規の作業・キャッシュ削除も含め、本人が確認する。
+
+SSH/収集/形式エラーは「Runner の IaC 外チェックに失敗しました（SSH・収集・形式のエラー。
+Agent の journal を確認）」と通知し、継続時は healthcheck と同じ既定6時間間隔で再通知する。
+復旧時は「Runner の IaC 外チェックが復旧しました」を一度通知する。
+失敗時は最後の成功基準を保持し、全件消滅と扱わない。
+復旧時は前回成功との差分も通知する。通知配送に失敗した場合は比較状態を進めず、次回再試行する
+（複数通知の一部だけ届いた場合は重複し得る）。失敗終了は systemd にも残る。
+通知先未設定は、通知が必要な回に失敗として扱う。正常・変化なしでは毎回通知しない。
+詳細確認は Agent 上で `systemctl status homelab-runner-drift.service` と
+`journalctl -u homelab-runner-drift.service`。エラー本文や秘密を journal に流さない。
+
+誤検知の除外は Agent の `agent_ops_runner_drift_excludes` に snapshot の記録文字列または
+fnmatch パターンを追加し apply する。既定は common が管理する SSH の wildcard :22 のみ。
+例は `"listen\ttcp\t0.0.0.0:22"`。IPv6 の角括弧は fnmatch では `"listen\ttcp\t[[]::]:22"` と書く。
+旧・新両方に同じ除外を適用するので、除外追加だけでは消滅通知しない。待ち受け全体や home 全体を
+広く除外せず、正規と確認した記録だけを指定する。
+
+停止は Agent の `agent_ops_runner_drift_enabled: false` を設定して apply、または本人が
+Agent で `systemctl disable --now homelab-runner-drift.timer` を行う。後者は次回 apply で戻る。
+実行中のものも止める必要があれば同名 `.service` を停止する。基準は残す。
+再開時は保存済み基準と比較する。基準の削除は次回を初回扱いにするので、通知漏れに注意する。
+
+SSH は **専用鍵 + runner-observer ユーザー + forced command** を採用する。
+既存 hermes-runner の鍵は Hermes にマウントされ、hermes-cdp は `MaxSessions 0` の転送専用、
+deploy は root 相当なので流用しない。秘密鍵と known_hosts は Agent の root 専用
+`/var/lib/homelab-agent/runner-observer/` に置き、既存の Ansible 取得ホスト鍵を独立コピーして
+StrictHostKeyChecking を有効にする。初回ホスト鍵取得の信頼は既存 bootstrap と同じ境界。
+公開鍵だけを Runner に渡す。専用ユーザーの home・authorized_keys は root 所有で、
+`from=`・`restrict` と sshd の AuthorizedKeysFile / ForceCommand / DisableForwarding /
+PermitTTY no / PermitUserRC no を重ねる。Match User は既存の
+`common/tasks/main.yml` の `99-homelab-hardening.conf` にまとめ、Runner の group_vars に
+`runner_observer_user` が定義されているときだけ出力する。Agent には出力しない。
+鍵ごとの `permitlisten="none"` は前述の OpenSSH 10.0 での鍵無効化のため使わない。
+専用 sudoers は固定の `/usr/bin/python3 -I /usr/local/libexec/runner-inventory.py` を
+hermes-runner として実行する1コマンドだけを許可する。root として user データを処理せず、
+user の shell 初期化や Python import path、Git fsmonitor、インストール済み CLI は実行しない。
+
+収集器・SSH 設定は Runner root、timer・比較器・除外・基準・通知資格情報は Agent root が所有し、
+Hermes の UID には書き込めず、コンテナにもマウントしない。一方、観測対象は Hermes と同じ
+hermes-runner の所有物であり、名前変更・偽のメタデータ・収集プロセス妨害、毎時の間に作って消す
+変更を完全には防げない。対象外のパスや system unit 全般も監視しない。
+これらは強制防御や完全な監査の代わりにはならない。
+
+apply では Agent に専用鍵・root helper・設定・system timer を追加し、Runner に専用ユーザー・
+公開鍵・収集器・sudoers を追加し、既存の sshd hardening 設定を更新する。sshd は既存 handler で再起動される。
+Runner の常駐監視サービスは追加しない。hourly timer の初回は収集経路が整う Runner apply 後に
+確認する（Agent play が先なので、その間の起動は一時的に失敗し得る）。本番 apply・SSH 接続・
+Discord 配送試験は今回未実施。実機の SSH 認証・ss 出力との一致・通知配送は未検証。ローカル fixture は
+`python3 scripts/tests/runner-drift-fixture.py` または `make runner-drift-fixture` で実行する。

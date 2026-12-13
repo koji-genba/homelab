@@ -6,6 +6,11 @@ platforms: [linux]
 
 # Runner から公開する
 
+homelab の変更は小さくても `runner-agent-job` で計画し、開始前にユーザーの合図を得る。
+その job が管理する checkout・公開機能で draft PR を作る。以下の手動編集・公開手順や apply の依頼で代替しない。
+VM に残る変更は案の提示・合図が必要。worker にもこの制約と `runner-coding` の
+npx/uvx 版固定ルールを伝える。
+
 作業場所は `/srv/agent-work/repos/<owner>/<repo>`。新しいrepoの作成・App登録・ruleset設定は本人が行う。
 GitHub認証は `/usr/local/libexec/agent-job-github-credential` を使う。
 helper/鍵が未導入、またはrepoがAppにonboardingされていなければtokenを取れない。

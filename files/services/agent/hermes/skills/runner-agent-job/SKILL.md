@@ -6,7 +6,12 @@ platforms: [linux]
 
 # 長い作業を Runner に任せる
 
-長時間・ブラウザを閉じて放置する作業に使う。短い作業は `runner-claude`、
+homelab の変更は小さくてもこの計画を使い、開始前に計画を示してユーザーの合図を待つ。
+`runner-publish` の規則に従い draft PR で提案し、作業ツリーの直接編集や apply の依頼で代替しない。
+VM に残る変更は案を提示し合図まで停止する制約を、各 worker の計画・prompt にも書く。
+npx/uvx は `runner-coding` の版固定ルールに従い、版未指定の取得実行を依頼しない。
+
+homelab の変更と、長時間・ブラウザを閉じて放置する作業に使う。それ以外の短い作業は `runner-claude`、
 `runner-codex`、`runner-omp` を使う。`runner-coding` の承認済みコードと秘密の扱いを守る。
 Hermes は計画を作って起動し、必要なときに状態を調べる。無人の最終レビューは計画の段階に含める。
 段階をつなぐのは Runner の driver。Webapp の note や background 完了通知で次段階を起動しない。

@@ -1,0 +1,82 @@
+---
+- name: Create the root-only Runner observation identity directory
+  ansible.builtin.file:
+    path: "{{ agent_ops_state_dir }}/runner-observer"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Generate the root-only Runner observation identity
+  ansible.builtin.command:
+    argv:
+      - ssh-keygen
+      - -t
+      - ed25519
+      - -N
+      - ''
+      - -C
+      - runner-observer@agent
+      - -f
+      - "{{ agent_ops_state_dir }}/runner-observer/id_ed25519"
+    creates: "{{ agent_ops_state_dir }}/runner-observer/id_ed25519"
+
+- name: Read only the observation public key
+  ansible.builtin.slurp:
+    src: "{{ agent_ops_state_dir }}/runner-observer/id_ed25519.pub"
+  register: agent_ops_observer_pub
+  when: not ansible_check_mode
+
+- name: Publish the observation public key for the Runner play
+  ansible.builtin.set_fact:
+    agent_ops_observer_public_key: "{{ (agent_ops_observer_pub.content | b64decode) | trim }}"
+  when: not ansible_check_mode
+
+- name: Pin the observation SSH host key independently of Hermes
+  ansible.builtin.copy:
+    content: "{{ agent_stack_runner_host_key_line }}\n"
+    dest: "{{ agent_ops_state_dir }}/runner-observer/known_hosts"
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Install the Runner drift comparator
+  ansible.builtin.copy:
+    src: runner-drift.py
+    dest: "{{ agent_ops_helpers_dir }}/homelab-runner-drift"
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Configure the root-only Runner drift comparator
+  ansible.builtin.copy:
+    dest: /etc/homelab-runner-drift.json
+    owner: root
+    group: root
+    mode: '0600'
+    content: >-
+      {{ {'state_dir': agent_ops_state_dir,
+          'key': agent_ops_state_dir ~ '/runner-observer/id_ed25519',
+          'known_hosts': agent_ops_state_dir ~ '/runner-observer/known_hosts',
+          'user': 'runner-observer', 'host': agent_ops_runner_host,
+          'renotify': agent_ops_health_renotify_seconds,
+          'excludes': agent_ops_runner_drift_excludes} | to_nice_json }}
+
+- name: Install the Runner drift systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - homelab-runner-drift.service
+    - homelab-runner-drift.timer
+  notify: Reload systemd
+
+- name: Configure the hourly Runner drift timer
+  ansible.builtin.systemd:
+    name: homelab-runner-drift.timer
+    daemon_reload: true
+    enabled: "{{ agent_ops_runner_drift_enabled }}"
+    state: "{{ 'started' if agent_ops_runner_drift_enabled else 'stopped' }}"

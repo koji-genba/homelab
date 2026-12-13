@@ -20,6 +20,7 @@ runner_share_marker_value: hermes
 # Unprivileged execution account (no sudo/docker group; broker command only) and the dedicated
 # CDP tunnel account (forwarding-only, no shell).
 runner_user: hermes-runner
+runner_observer_user: runner-observer
 cdp_user: hermes-cdp
 cdp_home: /var/lib/hermes-cdp
 cdp_port: 9222
@@ -40,6 +41,7 @@ runner_uv_version: "0.13.1"
 common_ssh_extra_allow_users:
   - hermes-runner
   - hermes-cdp
+  - runner-observer
 
 # Input: SSH from the shared management sources (server VLAN, Trusted VLAN and
 # the tailnet CGNAT range via the gateway subnet route). Widening management SSH
@@ -69,3 +71,11 @@ firewall_dnat_guard: false
 # Public App identity. Fill both after creating the App; empty uses Agent Job Bot.
 runner_github_app_slug: koji-genba-hermes-agent
 runner_github_bot_user_id: '355445947'
+
+# Observer reads primary checkouts only, never linked agent-job worktrees.
+runner_inventory_checkout_globs:
+  - /srv/agent-work/repos/*/homelab
+  - /srv/agent-work/repos/homelab
+# Add custom npm prefix/lib/node_modules or UV_TOOL_DIR/PIPX_HOME venv paths here.
+runner_inventory_npm_roots: []
+runner_inventory_tool_roots: []

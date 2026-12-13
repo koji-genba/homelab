@@ -38,10 +38,19 @@ assert any(t.get("ansible.builtin.command") == "/usr/sbin/visudo -c" for t in bl
 broker = next(t["ansible.builtin.user"] for t in block if "ansible.builtin.user" in t)
 assert broker["shell"] == "/usr/sbin/nologin" and broker["system"] is True
 assert broker["groups"] == [] and broker["password_lock"] is True
+# The observation login may only collect as hermes-runner, never root.
+inventory_tasks = yaml.safe_load((role / "tasks/inventory.yml").read_text())
+observer_sudo = next(t["ansible.builtin.copy"] for t in inventory_tasks
+                     if t.get("ansible.builtin.copy", {}).get("dest") == "/etc/sudoers.d/runner-observer")
+assert observer_sudo["content"] == "runner-observer ALL=({{ runner_user }}) NOPASSWD: /usr/bin/python3 -I /usr/local/libexec/runner-inventory.py\n"
+assert observer_sudo["owner"] == "root" and observer_sudo["mode"] == "0440"
+assert observer_sudo["validate"] == "/usr/sbin/visudo -cf %s"
+observer = next(t["ansible.builtin.user"] for t in inventory_tasks if "ansible.builtin.user" in t)
+assert observer["groups"] == [] and observer["append"] is False
 # No additional sudoers grants in any Runner task file.
 for path in (role / "tasks").glob("*.yml"):
     text = path.read_text()
-    assert text.count("NOPASSWD:") == (1 if path.name == "github.yml" else 0), path
+    assert text.count("NOPASSWD:") == (1 if path.name in ("github.yml", "inventory.yml") else 0), path
 
 # The terminal key is restricted to the Agent address and disabled for
 # forwarding/agent/X11 forwarding by default.
@@ -102,7 +111,8 @@ def ssh_policy(host_vars):
 runner_vars = yaml.safe_load((root / "group_vars/runner.yml").read_text())
 # Also prove that account names and the CDP port are rendered, not hardcoded.
 for host_vars in (runner_vars, runner_vars | {"cdp_user": "test-cdp",
-                                            "runner_user": "test-runner", "cdp_port": 19333}):
+                                            "runner_user": "test-runner", "cdp_port": 19333,
+                                            "runner_observer_user": "test-observer"}):
     policy = ssh_policy(host_vars)
     assert policy[host_vars["cdp_user"]] == {
         "AllowTcpForwarding": "local",
@@ -125,6 +135,17 @@ for host_vars in (runner_vars, runner_vars | {"cdp_user": "test-cdp",
     assert "MaxSessions" not in terminal_policy
     assert "ForceCommand" not in terminal_policy
     assert "PermitTTY" not in terminal_policy
+    assert policy[host_vars["runner_observer_user"]] == {
+        "AuthorizedKeysFile": "/var/lib/runner-observer/authorized_keys",
+        "ForceCommand": f'/usr/bin/sudo -n -u {host_vars["runner_user"]} /usr/bin/python3 -I /usr/local/libexec/runner-inventory.py',
+        "DisableForwarding": "yes",
+        "PermitTTY": "no",
+        "PermitUserRC": "no",
+    }
+
+# The observer block is omitted when its Runner-only variable is undefined.
+without_observer = {k: v for k, v in runner_vars.items() if k != "runner_observer_user"}
+assert set(ssh_policy(without_observer)) == {"all", runner_vars["runner_user"], runner_vars["cdp_user"]}
 
 agent_vars = yaml.safe_load((root / "group_vars/agent.yml").read_text())
 assert set(ssh_policy(agent_vars)) == {"all"}

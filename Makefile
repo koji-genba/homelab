@@ -526,3 +526,7 @@ operator-defaults-test: toolbox-build
 .PHONY: _operator-secrets-encrypt
 _operator-secrets-encrypt:
 	@$(subst docker run,docker run -i,$(TOOLBOX_RUN)) python3 scripts/operator-terraform.py --encrypt "$(PROVIDER)"
+
+.PHONY: runner-drift-fixture
+runner-drift-fixture:
+	python3 scripts/tests/runner-drift-fixture.py

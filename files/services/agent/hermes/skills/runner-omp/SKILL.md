@@ -6,6 +6,11 @@ platforms: [linux]
 
 # omp on Runner
 
+homelab の変更は小さくても `runner-agent-job` の計画を提示し、ユーザーの合図後に開始して
+`runner-publish` の draft PR へ進める。下記の直接起動や apply の依頼で代替しない。
+VM に残る変更は提案・合図まで停止する制約を worker の依頼文にも書く。
+npx/uvx の取得実行は `runner-coding` の版固定ルールに従う。
+
 `runner-coding` の作業場所と秘密の扱いを守る。隔離境界は Runner VM。管理済みの
 `dgx/glm-5.3-flash` を使う。DGX は Hermes 本体と共用なので同時起動を避ける。
 
