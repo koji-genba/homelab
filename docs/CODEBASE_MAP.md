@@ -142,6 +142,11 @@ homelab/
 
 Present on disk but untracked/ignored (do not read): `teraterm.log`, `ts.log`, `tmp/` (device config backups), `files/infrastructure/terraform/*/terraform.tfstate*`, `terraform.tfvars`, `acl-policy.live.json`, `files/infrastructure/secrets/runtime.yaml` if present.
 
+Runner の IaC 外 inventory は `agent_ops/tasks/runner_drift.yml` と
+`runner/tasks/inventory.yml`（毎時・Agent root 比較/通知・専用 forced-command SSH）を参照。
+SOUL の提案手順と監視の運用は [Hermes 運用手順](operations/hermes-agent.md) の
+「提案 → 合図 → 着手」「Runner の IaC 外 inventory」に記載。
+
 ## 3. Module Guide
 
 Module token estimates were measured on 2026-10-16 with the Cartographer scanner (`cl100k`).

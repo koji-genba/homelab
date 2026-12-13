@@ -88,6 +88,8 @@ jobs:
         run: make agent-backup-fixture
       - name: Agent health check regression
         run: make agent-healthcheck-fixture
+      - name: Runner inventory drift regression
+        run: make runner-drift-fixture
       - name: Agent restore/export/rebuild regression
         run: make agent-restore-fixture
       - name: Compose configuration

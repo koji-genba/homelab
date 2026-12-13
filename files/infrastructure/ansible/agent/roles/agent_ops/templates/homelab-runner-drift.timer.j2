@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly Runner inventory observation
+
+[Timer]
+OnCalendar={{ agent_ops_runner_drift_on_calendar }}
+Persistent=true
+AccuracySec=1min
+Unit=homelab-runner-drift.service
+
+[Install]
+WantedBy=timers.target

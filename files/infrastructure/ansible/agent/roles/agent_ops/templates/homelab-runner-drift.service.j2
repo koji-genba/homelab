@@ -1,0 +1,16 @@
+[Unit]
+Description=Observe Runner inventory changes outside IaC
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+EnvironmentFile=-{{ agent_ops_monitoring_env }}
+ExecStart={{ agent_ops_helpers_dir }}/homelab-runner-drift
+TimeoutStartSec=240
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths={{ agent_ops_state_dir }}

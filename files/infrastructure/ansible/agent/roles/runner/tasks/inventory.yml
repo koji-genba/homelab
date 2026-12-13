@@ -1,0 +1,73 @@
+---
+# Separate login identity: no user-writable shell startup or authorized_keys.
+# Only the collector runs as hermes-runner, never a root collector of user data.
+- name: Create the restricted inventory login account
+  ansible.builtin.user:
+    name: runner-observer
+    home: /var/lib/runner-observer
+    shell: /bin/sh
+    system: true
+    create_home: false
+    password_lock: true
+    groups: []
+    append: false
+
+- name: Create the root-owned inventory login home
+  ansible.builtin.file:
+    path: /var/lib/runner-observer
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Create the root-owned inventory program directory
+  ansible.builtin.file:
+    path: /usr/local/libexec
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Install the read-only inventory collector
+  ansible.builtin.copy:
+    src: runner-inventory.py
+    dest: /usr/local/libexec/runner-inventory.py
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Configure the inventory collection paths
+  ansible.builtin.copy:
+    dest: /etc/homelab-runner-inventory.json
+    owner: root
+    group: root
+    mode: '0644'
+    content: >-
+      {{ {'checkout_globs': runner_inventory_checkout_globs,
+          'npm_roots': runner_inventory_npm_roots,
+          'tool_roots': runner_inventory_tool_roots} | to_nice_json }}
+
+- name: Allow only the fixed collector as the execution user
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/runner-observer
+    owner: root
+    group: root
+    mode: '0440'
+    validate: /usr/sbin/visudo -cf %s
+    content: |
+      runner-observer ALL=({{ runner_user }}) NOPASSWD: /usr/bin/python3 -I /usr/local/libexec/runner-inventory.py
+
+- name: Install the observation forced-command public key
+  ansible.builtin.copy:
+    dest: /var/lib/runner-observer/authorized_keys
+    owner: root
+    group: root
+    mode: '0644'
+    content: >-
+      restrict,from="{{ agent_management_ip }}",command="{{ runner_observer_command }}"
+      {{ runner_observer_public_key }}
+  vars:
+    runner_observer_command: >-
+      /usr/bin/sudo -n -u {{ runner_user }} /usr/bin/python3 -I /usr/local/libexec/runner-inventory.py
+    runner_observer_public_key: "{{ hostvars[groups['agent'][0]]['agent_ops_observer_public_key'] | default('') }}"
+  when: runner_observer_public_key | length > 0

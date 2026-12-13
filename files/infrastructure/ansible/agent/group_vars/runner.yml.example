@@ -16,6 +16,7 @@ runner_share_marker: .homelab-export
 runner_share_marker_value: hermes
 
 runner_user: hermes-runner
+runner_observer_user: runner-observer
 cdp_user: hermes-cdp
 cdp_home: /var/lib/hermes-cdp
 cdp_port: 9222
@@ -30,6 +31,7 @@ runner_uv_version: "0.13.1"
 common_ssh_extra_allow_users:
   - hermes-runner
   - hermes-cdp
+  - runner-observer
 
 firewall_ssh_allowed_networks:
   - 192.168.10.104/32
@@ -48,3 +50,10 @@ firewall_egress_allowed_tcp:
   - address: 192.168.10.51/32
     port: 8000
 firewall_dnat_guard: false
+
+# Read-only inventory paths; primary checkouts only (linked worktrees excluded).
+runner_inventory_checkout_globs:
+  - /srv/agent-work/repos/*/homelab
+  - /srv/agent-work/repos/homelab
+runner_inventory_npm_roots: []
+runner_inventory_tool_roots: []

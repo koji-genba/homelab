@@ -92,6 +92,15 @@
           PermitTunnel no
       Match all
       {% endif %}
+      {% if runner_observer_user is defined %}
+      Match User {{ runner_observer_user }}
+          AuthorizedKeysFile /var/lib/runner-observer/authorized_keys
+          ForceCommand /usr/bin/sudo -n -u {{ runner_user }} /usr/bin/python3 -I /usr/local/libexec/runner-inventory.py
+          DisableForwarding yes
+          PermitTTY no
+          PermitUserRC no
+      Match all
+      {% endif %}
   notify: Restart ssh
 
 - name: Give the deploy account the bootstrap sudo entry point

@@ -120,3 +120,12 @@ agent_ops_cdp_port: "{{ agent_stack_cdp_port | default(9222) }}"
 # (requires the same recipients as backups).
 agent_ops_export_encrypt: false
 agent_ops_rebuild_rate_limit: "0.5"
+
+# Root-owned hourly observation, separate from Hermes cron and terminal keys.
+agent_ops_runner_drift_enabled: true
+agent_ops_runner_drift_on_calendar: hourly
+# Exact inventory records or fnmatch patterns; apply to both old and new snapshots.
+# SSH is managed by common. Keep address/port specific; do not exclude all listeners.
+agent_ops_runner_drift_excludes:
+  - "listen\ttcp\t0.0.0.0:22"
+  - "listen\ttcp\t[[]::]:22"

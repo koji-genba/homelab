@@ -9,6 +9,14 @@ platforms: [linux]
 実行先は terminal の SSH backend（hermes-runner）、作業場所は
 `/srv/agent-work/repos/<owner>/<repo>`。このtreeはRunner上にあり、Agentのローカルではない。
 
+homelab の変更は小さくても `runner-agent-job` で計画し、開始前にユーザーへ計画を示して
+合図を待つ。合図は `clarify` で取る（SOUL の手順）。`runner-publish` の規則で draft PR として提案し、作業ツリーの直接編集や
+apply の依頼で代替しない。下記の直接起動は homelab の変更には使わない。
+VM に残る変更（global/home へのパッケージ・CLI 導入、常駐・自動起動・ユーザーユニット、
+loopback 以外での待ち受け、設定ファイル）は着手前に案を示して合図を待つ。
+worker の計画・依頼文にも同じ制約を書く。npx/uvx は版を固定する
+（`npx -y pkg@1.2.3`、`uvx pkg==1.2.3`）。版未指定の取得実行はしない。
+
 - 長時間または放置する作業は `runner-agent-job` を読み、計画から driver を起動する。
   omp を含む3 CLIをどの段階にも選べる。以下の直接起動は短い作業に使う。
 - 安い作業、読むだけの調査、小さな変更は `runner-omp`（DGX glm-5.3-flash）。

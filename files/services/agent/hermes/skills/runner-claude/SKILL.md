@@ -6,6 +6,11 @@ platforms: [linux]
 
 # Claude Code on Runner
 
+homelab の変更は小さくても `runner-agent-job` の計画を提示し、ユーザーの合図後に開始して
+`runner-publish` の draft PR へ進める。下記の直接起動や apply の依頼で代替しない。
+VM に残る変更は提案・合図まで停止する制約を worker の依頼文にも書く。
+npx/uvx の取得実行は `runner-coding` の版固定ルールに従う。
+
 `runner-coding` の作業場所・秘密の扱いを守る。本人がRunnerで初回ログイン済みであることが前提。
 URLログインや認証情報の読み取りをworkerに依頼しない。認証エラーなら本人へ伝える。
 
