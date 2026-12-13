@@ -185,6 +185,16 @@ class Drift(unittest.TestCase):
         self.assertNotIn('agent_stack_ssh_key_dir', task)
         self.assertIn('runner_drift.yml', (ROLES / 'agent_ops/tasks/main.yml').read_text())
         self.assertIn('inventory.yml', (ROLES / 'runner/tasks/main.yml').read_text())
+        main = yaml.safe_load((ROLES / 'runner/tasks/main.yml').read_text())
+        imports = [task['ansible.builtin.import_tasks'] for task in main]
+        self.assertLess(imports.index('chromium.yml'), imports.index('services.yml'))
+        services = yaml.safe_load((ROLES / 'runner/tasks/services.yml').read_text())
+        self.assertIn('ansible.builtin.package_facts', services[0])
+        avahi = services[1]
+        self.assertEqual(avahi['ansible.builtin.systemd_service'],
+                         dict(name='{{ item }}', masked=True, state='stopped', enabled=False))
+        self.assertEqual(avahi['loop'], ['avahi-daemon.socket', 'avahi-daemon.service'])
+        self.assertEqual(avahi['when'], "'avahi-daemon' in ansible_facts.packages")
         self.assertIn('runner-drift-fixture', (ROOT / '.github/workflows/validate.yml').read_text())
 
 

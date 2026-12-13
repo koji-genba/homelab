@@ -28,5 +28,8 @@
 - name: Configure the headless Chromium service
   ansible.builtin.import_tasks: chromium.yml
 
+- name: Disable unnecessary multicast discovery
+  ansible.builtin.import_tasks: services.yml
+
 - name: Configure independent inventory collection
   ansible.builtin.import_tasks: inventory.yml
