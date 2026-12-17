@@ -46,5 +46,13 @@ def main():
     print("PASS: sanitize_context still strips the old English note")
 
 
+    other = "前\n[System note: 以下は新しいユーザー入力ではなく、別の話。]\n中\n後"
+    assert sanitize_context(other) == other, sanitize_context(other)
+    print("PASS: a note with the same opening but different content is untouched")
+
+    kept = sanitize_context(f"前の本文\n{NOTE}\n後の本文")
+    assert "前の本文" in kept and "後の本文" in kept and "System note" not in kept, kept
+    print("PASS: ordinary text around a genuine note is preserved")
+
 if __name__ == "__main__":
     main()
