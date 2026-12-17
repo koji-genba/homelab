@@ -476,6 +476,15 @@ Runnerで作ったファイルは、最終返答に`MEDIA:/srv/agent-work/x.png`
 絶対パスを保存し、次の turn が gateway 側の存在確認で拒否されないようにする。
 上流で修正されたimageへ更新したら、このpatchとDockerfileの適用処理を外す。
 
+2026-12-17のユーザー決定で、想起した記憶の見せ方を変えた。上流は注記で記憶を「エージェント自身の永続記憶で
+すべての応答に反映すべきもの」と枠付けしており、ユーザーの体験をエージェントの体験として語る・雑談に無関係な記憶を
+持ち出す原因になっていた。派生image `v0.23.4-2` の`patches/0003-memory-context-note.patch`は`<memory-context>`の注記を
+「ユーザーと過去の会話についての記録で、あなた自身の体験ではない。今の話題に関係するときだけ参考にし、無理に持ち出さない」
+に置き換える。あわせてHindsight設定で`agent_stack_recall_prompt_preamble`（見出しを「# ユーザーについての記録(参考)」に変更）と
+`agent_stack_recall_max_tokens: 1024`（pluginの既定4096から削減。雑談で約20件・約4k字が注入されていた）を指定する。
+DGXでの比較実験でこの組み合わせが良好だった。本番image digestの反映は別の変更で行う。
+注記の効果は`scripts/tests/hermes-memory-context-fixture.py`が文言のみ検査し、会話品質の実機確認は未実施。
+
 自前image（`homelab-hermes-agent` / `homelab-memory-db` / `homelab-tei-reranker-onnx`）は`.github/workflows/`がbuild・公開し、digestを
 job summaryへ出力する。上流baseや同梱するHindsight統合revisionを更新するときは、Dockerfile更新 → workflow実行 →
 digest転記を**別の変更**で行う。転記後は`make ansible-apply-agent`で反映する。digestを変えない限り

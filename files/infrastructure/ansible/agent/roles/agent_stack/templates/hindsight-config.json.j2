@@ -10,6 +10,8 @@
   "recall_prefetch_method": "recall",
   "recall_budget": "mid",
   "recall_types": "observation,world,experience",
+  "recall_max_tokens": {{ agent_stack_recall_max_tokens | int }},
+  "recall_prompt_preamble": {{ agent_stack_recall_prompt_preamble | to_json }},
   "recall_min_scores": { "reranker": {{ agent_stack_recall_min_reranker_score | float | to_json }} },
   "auto_retain": true,
   "retain_async": true,

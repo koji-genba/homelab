@@ -143,6 +143,13 @@ agent_stack_reranker_max_candidates_high: 30
 # Use ranking and the finite candidate budget; let the bank/SOUL evidence policy
 # reject unknown personal facts. WS7a tests fabrication separately.
 agent_stack_recall_min_reranker_score: 0.0
+# 2026-12-17 user decision: small talk received about 20 unrelated recalled items
+# (about 4k characters), which blurred the user's experiences with the agent's own
+# and lengthened replies. Cap the injected recall at 1024 tokens (plugin default
+# 4096) and replace the default heading with a neutral one. The note itself is
+# reworded by image patch 0003.
+agent_stack_recall_max_tokens: 1024
+agent_stack_recall_prompt_preamble: "# ユーザーについての記録(参考)"
 # The one-shot pre-fetch container needs a resolver that answers the HF xet CDN
 # (the workstation/AdGuard path NXDOMAINs it). Runtime containers stay offline.
 agent_stack_model_fetch_dns: 1.1.1.1

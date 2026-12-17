@@ -2,11 +2,12 @@
 
 上流 `v0.23.4` の標準イメージに、固定 commit の Hindsight integration と
 `hindsight-client==0.10.2`、remote MEDIA の session key と SSH backend の
-Move to Project を修正する patch を追加する。
+Move to Project を修正する patch、想起した記憶の注記を「ユーザーについての記録」に
+改める patch を追加する。
 標準イメージに gateway とブラウザ用 Webapp bundle が含まれるため、
 Bot Screen 用の追加パッケージを含む `-desktop` は使わない。
 固定先は `Dockerfile` を正とする。公開タグは上流のリリースタグに派生イメージの
-改版番号を付け、今回は `v0.23.4-1` とする。
+改版番号を付け、今回は `v0.23.4-2` とする。
 Compose の本番 digest 更新は別の変更で行う。
 
 Python 3.14 の sealed venv に、PM が同梱した uv をビルド時だけ使って依存を追加する。
@@ -40,7 +41,7 @@ PM の toolchain はベースに同梱されたものを読み取り専用で参
 ## ローカル検証
 
 ```bash
-image=homelab-hermes-agent:v0.23.4-1-test
+image=homelab-hermes-agent:v0.23.4-2-test
 docker build --platform linux/amd64 --memory 6g --tag "$image" \
   --file files/services/images/hermes-agent/Dockerfile files/services/images/hermes-agent
 docker run --rm --init --platform linux/amd64 --memory 6g --network none --entrypoint hermes "$image" --version
@@ -48,6 +49,7 @@ docker run --rm --init --platform linux/amd64 --memory 6g --network none --entry
 docker run --rm --init -i --platform linux/amd64 --memory 6g --network none --entrypoint python "$image" - < scripts/tests/hermes-image-fixture.py
 docker run --rm --init -i --platform linux/amd64 --memory 6g --network none --entrypoint python "$image" - < scripts/tests/hermes-remote-media-fixture.py
 docker run --rm --init -i --platform linux/amd64 --memory 6g --network none --entrypoint python "$image" - < scripts/tests/hermes-workspace-move-fixture.py
+docker run --rm --init -i --platform linux/amd64 --memory 6g --network none --entrypoint python "$image" - < scripts/tests/hermes-memory-context-fixture.py
 docker image inspect --platform linux/amd64 "$image" --format '{{.Id}} {{.Size}}'
 ```
 
@@ -57,6 +59,8 @@ patch の引数と呼び出しを検査する。MEDIA fixture はネットワー
 session context 消去後の配送、context の優先、配送制限の維持を検査する。
 workspace fixture は、gateway に存在しない絶対パスを SSH backend の session が
 保持して次の turn の cwd 検査を通ることと、local backend で存在確認が残ることを検査する。
+memory-context fixture は、想起結果を包む注記が新しい文言であること、旧文言が残らないこと、
+空入力で空文字を返すことを検査する。
 Hindsight API への実接続、ブラウザでの認証・WebSocket・画面操作はこの検査に含まない。
 
 上流と派生イメージの両方で、`hermes webapp --help` は pnpm がない旨の警告を

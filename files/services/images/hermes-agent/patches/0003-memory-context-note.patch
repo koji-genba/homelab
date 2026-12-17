@@ -1,0 +1,21 @@
+Reframe the recalled memory note so the model treats it as records about the user.
+Upstream calls it the agent's own persistent memory that should inform all responses,
+which led to the user's experiences being narrated as the agent's and to unrelated recall in small talk.
+Remove this patch once the pinned upstream image makes the note configurable or rewords it.
+
+diff --git a/agent/memory_context.py b/agent/memory_context.py
+index a0446677..0c080a8a 100644
+--- a/agent/memory_context.py
++++ b/agent/memory_context.py
+@@ -178,9 +178,8 @@
+     clean = _drop_repeated_recall_lines(sanitized)
+     return (
+         "<memory-context>\n"
+-        "[System note: The following is recalled memory context, "
+-        "NOT new user input. Treat as authoritative reference data — "
+-        "this is the agent's persistent memory and should inform all responses.]\n\n"
++        "[System note: 以下はユーザーと過去の会話についての記録で、あなた自身の体験ではない。"
++        "今の話題に関係するときだけ参考にし、無理に持ち出さない。]\n\n"
+         f"{clean}\n"
+         "</memory-context>"
+     )
