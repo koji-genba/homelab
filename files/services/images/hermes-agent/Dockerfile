@@ -53,7 +53,8 @@ LABEL org.opencontainers.image.source="https://github.com/koji-genba/homelab" \
 
 # Keep remote MEDIA delivery working after the handler clears its session context.
 # Accept backend-owned cwd paths when moving a session to a project.
-# Present recalled memory as records about the user, not the agent's own experience.
+# Present recalled memory as records about the user, not the agent's own experience,
+# and keep the leaked-note stripper matching the new wording.
 # Fail on upstream drift; remove each patch when the pinned base includes its fix.
 COPY patches/0001-remote-media-session-key.patch patches/0002-remote-workspace-move.patch patches/0003-memory-context-note.patch /tmp/hermes-patches/
 
@@ -64,9 +65,9 @@ RUN set -eux; \
     rm -f /tmp/hermes-patches/*.patch \
         gateway/__pycache__/media_fetch.*.pyc gateway/platforms/__pycache__/base.*.pyc \
         gateway/__pycache__/session_mutation_policy.*.pyc gateway/__pycache__/session_policy.*.pyc \
-        agent/__pycache__/memory_context.*.pyc; \
+        agent/__pycache__/memory_context.*.pyc session_rules/__pycache__/turns.*.pyc; \
     /opt/hermes/.venv/bin/python -m compileall -q -f \
-        gateway/media_fetch.py gateway/platforms/base.py gateway/session_mutation_policy.py gateway/session_policy.py agent/memory_context.py
+        gateway/media_fetch.py gateway/platforms/base.py gateway/session_mutation_policy.py gateway/session_policy.py agent/memory_context.py session_rules/turns.py
 
 # Use PM's bundled uv only at build time to add hash-verified dependencies.
 # install-dependencies.py fails if any existing package version changes.

@@ -479,11 +479,11 @@ Runnerで作ったファイルは、最終返答に`MEDIA:/srv/agent-work/x.png`
 2026-12-17のユーザー決定で、想起した記憶の見せ方を変えた。上流は注記で記憶を「エージェント自身の永続記憶で
 すべての応答に反映すべきもの」と枠付けしており、ユーザーの体験をエージェントの体験として語る・雑談に無関係な記憶を
 持ち出す原因になっていた。派生image `v0.23.4-2` の`patches/0003-memory-context-note.patch`は`<memory-context>`の注記を
-「ユーザーと過去の会話についての記録で、あなた自身の体験ではない。今の話題に関係するときだけ参考にし、無理に持ち出さない」
-に置き換える。あわせてHindsight設定で`agent_stack_recall_prompt_preamble`（見出しを「# ユーザーについての記録(参考)」に変更）と
+「以下は新しいユーザー入力ではなく、ユーザーと過去の会話についての記録で、あなた自身の体験ではない。今の話題に関係するときだけ
+参考にし、無理に持ち出さない」に置き換える。モデル出力に漏れた注記を除く`session_rules/turns.py`の`_INTERNAL_NOTE_RE`も新旧両方に一致させる。あわせてHindsight設定で`agent_stack_recall_prompt_preamble`（見出しを「# ユーザーについての記録(参考)」に変更）と
 `agent_stack_recall_max_tokens: 1024`（pluginの既定4096から削減。雑談で約20件・約4k字が注入されていた）を指定する。
 DGXでの比較実験でこの組み合わせが良好だった。本番image digestの反映は別の変更で行う。
-注記の効果は`scripts/tests/hermes-memory-context-fixture.py`が文言のみ検査し、会話品質の実機確認は未実施。
+注記の効果は`scripts/tests/hermes-memory-context-fixture.py`が文言と除去処理のみ検査し、会話品質の実機確認は未実施。
 
 自前image（`homelab-hermes-agent` / `homelab-memory-db` / `homelab-tei-reranker-onnx`）は`.github/workflows/`がbuild・公開し、digestを
 job summaryへ出力する。上流baseや同梱するHindsight統合revisionを更新するときは、Dockerfile更新 → workflow実行 →

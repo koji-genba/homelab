@@ -3,7 +3,7 @@
 上流 `v0.23.4` の標準イメージに、固定 commit の Hindsight integration と
 `hindsight-client==0.10.2`、remote MEDIA の session key と SSH backend の
 Move to Project を修正する patch、想起した記憶の注記を「ユーザーについての記録」に
-改める patch を追加する。
+改め、漏れた注記の除去も追随させる patch を追加する。
 標準イメージに gateway とブラウザ用 Webapp bundle が含まれるため、
 Bot Screen 用の追加パッケージを含む `-desktop` は使わない。
 固定先は `Dockerfile` を正とする。公開タグは上流のリリースタグに派生イメージの
@@ -60,7 +60,7 @@ session context 消去後の配送、context の優先、配送制限の維持�
 workspace fixture は、gateway に存在しない絶対パスを SSH backend の session が
 保持して次の turn の cwd 検査を通ることと、local backend で存在確認が残ることを検査する。
 memory-context fixture は、想起結果を包む注記が新しい文言であること、旧文言が残らないこと、
-空入力で空文字を返すことを検査する。
+空入力で空文字を返すこと、`sanitize_context` が新旧の注記（fence なしの漏れを含む）を除去することを検査する。
 Hindsight API への実接続、ブラウザでの認証・WebSocket・画面操作はこの検査に含まない。
 
 上流と派生イメージの両方で、`hermes webapp --help` は pnpm がない旨の警告を
