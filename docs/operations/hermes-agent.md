@@ -46,10 +46,10 @@ Runner VM 192.168.10.105 (VMID 105, VLAN 10, tailnet外)
 
 ### 外部へ出る経路
 
-Discordへの応答・添付、SearXNG経由のWeb検索（検索語は公開エンジンへ渡る）、MCPの`web_url_read`（ページ本文の取得）、
+Discordへの応答・添付、MCPの`searxng_web_search`（SearXNG経由のWeb検索。検索語は公開エンジンへ渡る）と`web_url_read`（ページ本文の取得）、
 Runnerの閲覧・コマンド、監視通知・任意のdead-man通知は意図した外部通信として残す。
 モデルカタログ等の定期取得、tirith、必要な依存のlazy install（TTS以外）も維持する。
-TTS・STT・画像生成は使わず、組み込み`web_extract`は検索専用の`searxng`を指定して抽出を失敗させ、外部SaaSへ切り替えない。
+TTS・STT・画像生成は使わない。組み込みの`web`ツールセット（`web_search`・`web_extract`）は`agent.disabled_toolsets`で外し、検索も本文取得もMCP searxngに揃える。`web.*`は外部SaaSへ切り替わらないよう、検索専用の`searxng`を指定したまま残す。
 TTSはツール非公開に加え、command型providerを`/bin/false`へ向けて保存済みvoice modeでも送信を防ぐ。
 `voice.auto_tts: false`も明示する。command型providerはEdgeの利用可否チェックを通らないため、Edgeのlazy installも起きない。
 画像添付は`image_input_mode: native`でmainのGLMへ直接渡し、`vision_analyze`用の`auxiliary.vision`もDGXへ固定する。

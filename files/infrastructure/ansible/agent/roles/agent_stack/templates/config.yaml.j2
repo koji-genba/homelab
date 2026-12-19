@@ -58,6 +58,10 @@ agent:
   disabled_toolsets:
     - tts
     - image_gen
+    # Built-in web_search/web_extract are disabled: web_extract always fails on
+    # the search-only searxng backend, so search and page reads go through the
+    # MCP searxng tools below.
+    - web
   # Task-level turn cap (default is unlimited).
   max_turns: 64
   # 2026-11-25 user decision: v0.23.4 lowered the default from 3600 to 90 seconds.
@@ -136,14 +140,14 @@ browser:
   # shares this container's network namespace (started with the stack).
   cdp_url: http://127.0.0.1:{{ agent_stack_cdp_port }}
 
+# The web toolset is disabled under agent.disabled_toolsets; this block stays
+# only as a safe-side config so upstream never falls back to external vendors.
 web:
   search_backend: searxng
   # SearXNG is search-only: extract fails without probing external vendors.
   extract_backend: searxng
   # Never fall back to keyless third-party search tiers.
   keyless_fallback: false
-  # Page bodies come from the MCP SearXNG reader (web_url_read) below, not from a
-  # commercial extract vendor.
 
 mcp_servers:
   searxng:
@@ -154,9 +158,10 @@ mcp_servers:
     timeout: 120
     trust: full
     tools:
-      # Search already goes through the searxng web backend; expose only the
-      # reader so page bodies can be fetched.
+      # Both search and page fetching go through MCP searxng; the built-in web
+      # toolset is disabled above.
       include:
+        - searxng_web_search
         - web_url_read
 
 memory:
@@ -208,7 +213,7 @@ skills:
     - p5js
     - popular-web-designs
     - songwriting-and-ai-music
-    # Research (web_search covers these)
+    # Research (MCP searxng search covers these)
     - arxiv
     - competitor-news-monitor
     - grounded-citations
@@ -273,7 +278,7 @@ auxiliary:
 
 # Hermes latches first-touch hints by rewriting config.yaml, which the next
 # apply then reverts. Pre-mark the gateway hints as seen, and keep the
-# first-message profile-build offer off: it may web_search the user.
+# first-message profile-build offer off: it may search the web about the user.
 onboarding:
   run: {{ agent_stack_onboarding_run | bool | lower }}
   profile_build: "off"
