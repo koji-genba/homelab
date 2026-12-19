@@ -125,7 +125,7 @@ homelab/
 │   │   ├── ansible/apps/         # site.yml + 8 roles + group_vars/inventory (+ *.example)
 │   │   ├── ansible/gateway/      # registered gateway prefs: site.yml, group_vars/gateway.yml, ansible.cfg; tracked inventory/hosts.yml + example
 │   │   ├── ansible/elastiflow/   # VM 103 native packages/config + commit/checksum-pinned dashboards; separate manual apply
-│   │   ├── ansible/pve1/         # NUT, guest_startup, guest_nfs_order, vm_backup; manual apply
+│   │   ├── ansible/pve1/         # NUT, guest_startup, guest_nfs_order, vm_backup, nfs_exports; manual apply
 │   │   ├── ansible/agent/        # Agent/Runner VM OS root: site.yml, inventories, group_vars/{all,agent,runner}, roles
 │   │   │                         #   (common, docker, firewall, agent_storage, agent_stack, agent_ops, runner)
 │   │   ├── terraform/            # apps-vm, tailscale, agent-vm, runner-vm, elastiflow, tailscale-gateway, stashpad-dev (CI-validated)
@@ -168,7 +168,7 @@ Module token estimates were measured on 2026-10-16 with the Cartographer scanner
 | Ansible, Hermes Agent/Runner root | `ansible-lint-agent`, `ansible-check-agent` (CI); `ansible-apply-agent` (manual, live VMs) |
 | Terraform agent-vm / runner-vm | `terraform-validate-agent-vm`, `terraform-validate-runner-vm` (CI, `-backend=false`); per-root `terraform-plan` / `terraform-apply` via `TERRAFORM_ROOT` |
 | Terraform ElastiFlow / gateway / stashPadDev | `terraform-validate-elastiflow`, `terraform-validate-tailscale-gateway`, `terraform-validate-stashpad-dev` (CI, `-backend=false`); roots selected by `ELASTIFLOW_ROOT`, `TAILSCALE_GATEWAY_ROOT`, `STASHPAD_DEV_ROOT` |
-| pve1 NUT Ansible | `ansible-lint-pve1`, `ansible-check-pve1` (CI syntax only); manual `ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--check --diff'` contacts host; NUT + VM startup/NFS ordering, no sudo; `secrets-encrypt-pve1` creates operator-supplied bundle |
+| pve1 Ansible | `ansible-lint-pve1`, `ansible-check-pve1` (CI syntax only); manual `ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--check --diff'` contacts host; NUT, VM startup/NFS ordering, weekly vzdump and NFS exports; `secrets-encrypt-pve1` creates operator-supplied bundle |
 | ElastiFlow Ansible | `ansible-lint-elastiflow`, `ansible-check-elastiflow` (CI syntax-check); manual `ansible-apply-elastiflow`, separate from Apps reconcile; `ELASTIFLOW_ANSIBLE_{ROOT,INVENTORY,CONFIG,ARGS}` |
 | CI fixtures | `operator-defaults-test`, `gateway-routes-test`, `ansible-bootstrap-paths-test`, `terraform-apps-vm-lifecycle-test`, `toolbox-uid-test`, `cloud-init-test`, `compose-config`, `adguard-config-check`, `gatus-config-check`, `compose-reconcile-fixture`, `mover-test`, `shellcheck`, `secrets-scan`, `state-backup-test`, `state-restore-test`, `state-backup-preflight-test`, `state-sync-lock-test`, `tailscale-acl-path-test`, `tailscale-import-gates-test`, `agent-compose-config`, `agent-vm-cloud-init-test`, `runner-vm-cloud-init-test`, `terraform-agent-runner-vm-lifecycle-test`, `agent-job-fixture`, `runner-privilege-fixture`, `runner-firewall-fixture`, `agent-runner-scope-fixture`, `agent-dnat-guard-fixture`, `agent-backup-fixture`, `agent-healthcheck-fixture`, `agent-restore-fixture`, `agent-rebuild-fixture`（restore fixtureからmodel-fetch/ops-cleanup/ops-behaviorも実行） |
 | Not in CI | `preflight` |
@@ -495,7 +495,7 @@ WS18 (2026-10-18): reranker uses `images/tei-reranker-onnx/` (FP32 opset17, tanh
 
 
 UPS implementation (#158): [pve1 root](../files/infrastructure/ansible/pve1/README.md) manages Debian NUT, UPS guest startup and pve-guests/NFS ordering;
-exports/mover/mergerfs/ZFS remain outside its scope. Primary listens on loopback and 192.168.10.11:3493.
+Primary listens on loopback and 192.168.10.11:3493.
 The `secrets/pve1/runtime.sops.yaml` bundle was created on 2026-10-31 using the documented procedure
 (operator-reported: same age recipient as existing bundles; `make secrets-scan` clean); the existing Apps
 Gatus webhook is extracted by key on the controller. Dry-run omits POWERDOWNFLAG, stale flags block apply,
@@ -508,6 +508,12 @@ See [ADR-0011](adr/0011-ups-nut-shutdown.md) and [UPS operations](operations/ups
 The pve1 `vm_backup` role checks the manually mounted `tank-gen2/data/vm-backups` dataset and configures
 `vm-backups` dir storage and the weekly VM 101 vzdump job. The [pve1 runbook](operations/proxmox-host-recovery.md#apps-vmの週次vzdump)
 covers provisioning, first-run checks, isolated restore testing and retention verification.
+
+The pve1 `nfs_exports` role renders `/etc/exports` from `group_vars/pve.yml`, checks exact mounts, and
+reports effective `exportfs -s` drift in check mode. Apply reloads and verifies the export table when
+the file or active exports differ. See the [NFS export runbook](operations/nfs-export.md#ansible反映手順).
+mergerfs fstab, mover/archive-snapshot deployment and `zfs-import@` are follow-ups in #163.
+
 2026-10-31 operator report: installation/re-apply (changed=0), both DGX secondary connections, manual reboot NFS/upsmon stop order,
 and 60s/150s dry-run outage tests verified; Discord reached during the outage. pve1 group_vars now select LB charge50/runtime300
 with ignorelb (LB role defaults unchanged); notifications replace lagging input.voltage with ups.status.

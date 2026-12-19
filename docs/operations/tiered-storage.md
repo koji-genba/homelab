@@ -88,7 +88,8 @@ mergerfsプロセスの引数に`noforget`があることと、markerを確認�
 2026-10-29の保守では、`exportfs -u`だけではキャッシュがマウントを参照し続け、
 ユーザー空間のプロセスが掴んでいなくても`umount`がbusyになった。
 fstabを変更した場合は`systemctl daemon-reload`の後、`systemctl start mnt-shared.mount`で戻す。
-再マウント後は`exportfs -ra`で再exportしてからApps VMを起動する。
+再マウント後は[NFS exportのAnsible反映手順](nfs-export.md#ansible反映手順)でcheck/diffと反映を行い、
+再exportを確認してからApps VMを起動する。
 停止・export解除済みで単に再マウントする場合も、`systemctl restart mnt-shared.mount`などunitを通す。
 
 2026-10-31の停電試験では、10-29にSSHから手でmountし直したmergerfsがsession-398.scopeに残り、
@@ -105,10 +106,11 @@ poolの起動時importは全poolの個別`zfs-import@`を有効にする方式�
 
 ### /etc/exports
 
-client scope、option、fsidは[NFS export契約](nfs-export.md#実測された親export)を参照する。
-2026-10-29から`shared`（`/mnt/shared`）だけを`async`とし、ファイルごとのCOMMIT待ちを軽減した。
+client scope、option、fsidの正本は[pve1 Ansible rootのgroup_vars/pve.yml](../../files/infrastructure/ansible/pve1/group_vars/pve.yml)。
+変更は[NFS exportのAnsible反映手順](nfs-export.md#ansible反映手順)に従う。
+2026-10-29に`shared`（`/mnt/shared`）を`async`へ変更し、ファイルごとのCOMMIT待ちを軽減した。
 pve1の異常停止時には完了応答済みの直近数秒程度の書き込みを失う危険を受け入れる。
-既存の`shared-hdd`とほかのexportは`sync`を維持する。sharedの変更理由・計測・残課題は
+`shared-hdd`は`sync`を維持する。sharedの変更理由・計測・残課題は
 [2026-10の調査記録](smb-performance-troubleshooting.md#2026-10-小さめのファイルを大量に書くと速度が出ない)を参照する。
 2026-11-05に[scratch](scratch-storage.md)を3 clientの`/32`へ
 `async,all_squash,anonuid=10002,anongid=10004`で追加済み。Apps・両DGXのmount、
@@ -118,7 +120,7 @@ FUSEファイルシステムはカーネルがfsidを自動取得できないた
 既存4 exportはApps VMの`/32`へ制限し、DGXも使う`ai`は`/24`だったが、[Hermes共有](hermes-share.md)追加時にApps・両DGXの3つの`/32`へ絞った（2026-11-05 10:21 JST反映、既存aiの読み取り継続を確認）。
 新規hermesはApps・Runnerの2つの`/32`のみ、async・all_squash、snapshot/backup無しとする。
 2026-10-12にpve1の`exportfs -v`で、このclient範囲とfsidが契約どおりであることを確認した
-（[確認記録](nfs-export.md#実測された親export)）。`/etc/exports`はrepoで管理していないため、変更時は`exportfs -v`で確認する。
+（[確認記録](nfs-export.md#実測された親export)）。
 
 ## moverスクリプト
 

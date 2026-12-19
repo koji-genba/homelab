@@ -1,7 +1,7 @@
 # NFS export契約
 
-- 状態: `ai`・`archive`の切り替え完了時に適用する契約。pool運用は[tank-gen3運用](tank-gen3.md)を参照
-- `shared`は2026-10-29に`async`へ変更済み。既存の`shared-hdd`とほかのexportは`sync`を維持。
+- 状態: #190改名後の2026-12-19の実機に基づく契約。pool運用は[tank-gen3運用](tank-gen3.md)を参照
+- `shared`は2026-10-29に`async`へ変更済み。`shared-hdd`は`sync`を維持。
 - `scratch`は2026-11-05反映・確認済み（`async`・all_squash）。確認結果と残る確認事項は[scratch運用](scratch-storage.md)を参照。
 - `hermes` と ai client の `/32` 化は2026-11-05 10:21 JSTに反映・確認済み。手順は [Hermes 共有運用](hermes-share.md)。
 - サーバー: Proxmox/NFS host `192.168.10.11`
@@ -9,9 +9,9 @@
 - 関連設計: [目標ストレージ契約](../architecture/target-state.md#storage-contract)
 - 実測記録: [実機インベントリ（2026-08-30）](../archive/live-inventory-2026-08-30.md)
 
-このリポジトリはNFS serverの設定を自動変更しない。以下はApps VM / Agent VM等が必要とするexportを、復旧時と
-移行時に再現するための契約である。実機のfilesystem、既存export、NFSv4 pseudo-rootを確認してから
-`/etc/exports`へ手動反映する（2026-10-18時点の実機では`/etc/exports.d/`は空）。
+pve1の`/etc/exports`の正本は、[pve1 Ansible rootのgroup_vars/pve.yml](../../files/infrastructure/ansible/pve1/group_vars/pve.yml)の
+`nfs_exports`である。#190改名後の2026-12-19の実機から8 exportを採用した。追加・変更・撤去・復旧は
+[Ansible反映手順](#ansible反映手順)に従う。以下の表と記録はclient側の契約と変更の経緯を示す。
 
 ## 実測された親export
 
@@ -115,7 +115,7 @@ Appsは`/srv/homelab/nfs/scratch`からSambaだけへ渡し、両DGXは`/mnt/scr
 入口は`root:10004 1775`、全NFSアクセスは`10002:10004`へsquashする。
 markerとREADMEは`root:root 0644`で、stickyにより利用者からの削除を防ぐ。
 スナップショット・バックアップ・自動削除は無い。既存aiのUID通過・sync契約とは異なる。
-property、exportsの完全な1行、作成・確認・切り離し・撤去は[scratch運用](scratch-storage.md)を参照する。
+property、作成・確認・切り離し・撤去は[scratch運用](scratch-storage.md)を参照する。
 
 ## Hermes 受け渡し export（2026-11-05反映済み）
 
@@ -128,7 +128,7 @@ property、exportsの完全な1行、作成・確認・切り離し・撤去は[
 全 NFS アクセスを `10002:10004` へ squash する。`secure` を維持し、高位送信元ポートからの直接 NFS を許可しない。
 非特権ユーザーは root が mount した kernel NFS を使う。snapshot・backup 無し、内容は外へ出得る。
 Runner は `/srv/agent-work/share` で automount、Apps は `/srv/homelab/nfs/hermes` から Samba のみへ渡す。
-完全な exports 行、marker・日英 README の作成と反映順序は [共有運用](hermes-share.md) を参照する。
+marker・日英 README の作成と反映順序は [共有運用](hermes-share.md) を参照する。
 
 ## Agentバックアップ用export（2026-10-18作成）
 
@@ -254,21 +254,36 @@ markerはApps VMの未mount directoryには絶対に作らない。NFS server lo
 `apps`には自動snapshotがない。旧datasetのPhase 5直前snapshotは2026-11-04に了承を得て削除した。
 #190では改名直前に手動snapshotを取得する。現行の取得方針は[issue #185](https://github.com/koji-genba/homelab/issues/185)で扱う。
 
-## 手動反映の記録手順
+## Ansible反映手順
 
-1. `findmnt`、ZFS dataset、対象pathのowner/mode/ACL/xattrを記録する。
-2. 現在の`exportfs -v`を保存する。
-3. client clauseを現在のPhaseに合わせる。`/etc/exports`には列揃えの複数空白があるため、行を機械的に探すときは空白の数を決め打ちしない。
-4. 設定syntaxを確認し、export tableをreloadする。
-5. `exportfs -v`で有効なpath、client、optionを再確認する。
-6. Apps VM側でNFSv4 mount、read-only/read-write mode、marker内容を確認する。
-7. 意図しないclientからmountできないことを確認する。
+1. `group_vars/pve.yml`の`nfs_exports`を編集し、PRでpath・mount source・fstype・client・optionをレビューする。
+   初回の管理移行や復旧では、レビュー済みの宣言を使う。
+2. 全export先をmountしてから、管理端末で運用者がcheck/diffを実行する。
+
+   ```sh
+   make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags nfs_exports --check --diff'
+   ```
+
+   ファイル差分と、`exportfs -s`の`only_live`（現状のみ）・`only_desired`（宣言のみ）を照合する。
+   初回の管理移行ではヘッダーと空白の差分が出る。有効なexportが採取時と同じなら両リストは空になる。
+   mountや差分が想定と異なるときは原因を確認してから進む。
+3. 承認後に同じ宣言を反映し、check/diffを再実行して`changed=0`を確認する。
+
+   ```sh
+   make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags nfs_exports'
+   make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags nfs_exports --check --diff'
+   ```
+
+4. 該当clientでNFSv4のmount、ro/rw、markerと利用サービスの応答を確認する。
+   client範囲の変更時は意図しないclientからmountできないことも確認する。
 
 実施時は日付、操作者、変更前後の`exportfs -v`、設定fileのhash、対応するGit commitを移行記録へ残す。
 
 <a id="issue-190"></a>
 
 ## Apps datasetの改名（#190）
+
+以下は#190当時の作業手順の記録。以後のexport変更は[Ansible反映手順](#ansible反映手順)に従う。
 
 2026-12-19に、旧 `tank-gen2/data/k8s-volumes` を `tank-gen2/data/apps` へ改名すると決定した。
 親のmountpoint設定を継承し、3つのPVC由来directoryは同じdataset内の `mv` でサービス名に揃える。

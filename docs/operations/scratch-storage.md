@@ -76,7 +76,6 @@ pve1のrootで現状のdataset・mountpoint・exportを確認する。既存data
 ```sh
 zfs get mountpoint tank-gen1 tank-gen1/data
 zpool status tank-gen1
-cp -a /etc/exports "/etc/exports.bak.$(date +%Y%m%dT%H%M%S)"
 exportfs -v
 zfs create -o recordsize=1M -o compression=lz4 -o atime=off -o xattr=sa \
   -o quota=3T -o sharenfs=off tank-gen1/data/scratch
@@ -102,14 +101,10 @@ chmod 0644 /mnt/tank-gen1/data/scratch/.homelab-export /mnt/tank-gen1/data/scrat
 markerは既存の[Open WebUI手順](open-webui.md)と同じ改行付き。
 mount guardの`$(cat ...)`は末尾の改行を除いて値を比較する。Appsの未mount directoryには作らない。
 `sync`は既定の`standard`を維持し、継承元で変更されていたら先に差分を解消する。
-既存のexports行を変えず、次の1行だけを追加する（重複追加しない）。
-
-```exports
-/mnt/tank-gen1/data/scratch 192.168.10.101/32(rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004) 192.168.10.51/32(rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004) 192.168.10.52/32(rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004)
-```
+`scratch`のexportはpve1の`group_vars/pve.yml`に宣言済み。mount後に
+[Ansible反映手順](nfs-export.md#ansible反映手順)でcheck/diffと反映を行う。
 
 ```sh
-exportfs -ra
 exportfs -v
 zfs get mountpoint,recordsize,compression,atime,xattr,quota,sync,sharenfs tank-gen1/data/scratch
 stat -c '%u:%g %a %n' /mnt/tank-gen1/data/scratch /mnt/tank-gen1/data/scratch/.homelab-export /mnt/tank-gen1/data/scratch/README-DISPOSABLE.txt
@@ -267,8 +262,8 @@ scratchだけを切り離して他projectを復旧する場合は、承認を得
 
 恒久撤去は上の切り離しに加え、両DGXでscratchの利用を止め、fstabのscratch行を外し、
 `mnt-scratch.automount`を停止、`/mnt/scratch`をunmountしてdaemon-reloadする。aiは維持する。
-全clientのmountと利用が無くなってからpve1のexportsをバックアップし、scratch行だけを削除して
-`exportfs -ra`・`exportfs -v`で確認する。dataset削除は別途明示の承認を得て、対象を照合した上で
+全clientのmountと利用が無くなってからpve1の`group_vars/pve.yml`で`scratch`の宣言だけを削除し、
+[Ansible反映手順](nfs-export.md#ansible反映手順)に従う。dataset削除は別途明示の承認を得て、対象を照合した上で
 `tank-gen1/data/scratch`だけを削除する。pool・親dataset・import unit・月次scrubは残す。
 
 pool喪失時には中身を戻さない。pool自体が利用可能になったらdataset・property・入口権限・

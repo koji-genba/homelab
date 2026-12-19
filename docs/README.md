@@ -20,7 +20,7 @@
 - [Proxmoxホスト復旧手順](operations/proxmox-host-recovery.md): 2026-10-12に確認したpve1の構成に基づく、ホストOS、ネットワーク、ストレージからVM群までの復旧手順。
 - [Apps VM復旧手順](operations/apps-vm-recovery.md): 必要な復旧情報、Proxmox側準備、VM再構築と検証。
 - [Apps VMのtailnet参加](operations/apps-vm-tailnet.md): tailnet登録、サービス公開、DNS切替と戻し方。
-- [NFS export契約](operations/nfs-export.md): 必要なexport、mount、markerと手動反映の契約。
+- [NFS export契約](operations/nfs-export.md): 必要なexport、mount、markerとAnsibleでの反映手順。
 
 ## サービス別運用
 
@@ -55,7 +55,7 @@
 | 文書 | 内容 |
 | --- | --- |
 | [runtime secrets](../files/infrastructure/secrets/README.md) | SOPS/age bundle、keyの形式とsecret編集・反映 |
-| [pve1 NUT Ansible](../files/infrastructure/ansible/pve1/README.md) | NUT・VM startup・pve-guestsのNFS順序を管理するhost root、check/applyと管理境界 |
+| [pve1 Ansible](../files/infrastructure/ansible/pve1/README.md) | NUT・VM startup・pve-guestsのNFS順序・週次vzdump・NFS exportを管理するhost root、check/applyと管理境界 |
 | [Ansible secrets role](../files/infrastructure/ansible/apps/roles/secrets/README.md) | 管理端末での復号とruntime secretの生成・転送 |
 | [Apps VM Terraform](../files/infrastructure/terraform/apps-vm/README.md) | Debian 13 VMとcloud-init、credentialとplan/applyの前提 |
 | [Tailscale gateway Terraform](../files/infrastructure/terraform/tailscale-gateway/README.md) | gateway VMの構築と手動登録 |

@@ -1,0 +1,5 @@
+# Managed by the pve1 Ansible root.
+# Source: files/infrastructure/ansible/pve1/group_vars/pve.yml (nfs_exports).
+{% for export in nfs_exports %}
+{{ export.path }}{% for entry in export.clients %} {{ entry.client }}({{ entry.options }}){% endfor +%}
+{% endfor %}

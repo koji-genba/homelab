@@ -1,0 +1,23 @@
+---
+# A formatting-only change leaves the same exports active; exportfs -ra has no client impact.
+- name: Reload the active NFS export table
+  ansible.builtin.command:
+    argv: [exportfs, -ra]
+  changed_when: true
+  when: not ansible_check_mode
+  listen: Reload and verify NFS exports
+
+- name: Read the active NFS export table after reloading
+  ansible.builtin.command:
+    argv: [exportfs, -s]
+  register: nfs_exports_live
+  changed_when: false
+  when: not ansible_check_mode
+  listen: Reload and verify NFS exports
+
+- name: Require the active NFS export table to match the declaration
+  ansible.builtin.assert:
+    that: nfs_exports_current == nfs_exports_desired
+    fail_msg: "NFS exports differ after reload: {{ nfs_exports_drift }}"
+  when: not ansible_check_mode
+  listen: Reload and verify NFS exports
