@@ -1,0 +1,23 @@
+---
+- name: Read ZFS source mounted at the backup storage path
+  ansible.builtin.command:
+    argv: [findmnt, --mountpoint, "{{ vm_backup_storage_path }}", --types, zfs, --noheadings, --raw, --output, SOURCE]
+  register: vm_backup_mount
+  check_mode: false
+  changed_when: false
+  failed_when: vm_backup_mount.rc not in [0, 1]
+
+- name: Require the backup dataset to be mounted before managing Proxmox configuration
+  ansible.builtin.assert:
+    that:
+      - vm_backup_mount.rc == 0
+      - vm_backup_mount.stdout | trim == vm_backup_dataset
+    fail_msg: >-
+      Mount ZFS dataset {{ vm_backup_dataset }} at {{ vm_backup_storage_path }}
+      before applying this role. See docs/operations/proxmox-host-recovery.md.
+
+- name: Manage Proxmox backup storage
+  ansible.builtin.import_tasks: storage.yml
+
+- name: Manage Proxmox backup job
+  ansible.builtin.import_tasks: job.yml

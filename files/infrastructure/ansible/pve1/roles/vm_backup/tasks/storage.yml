@@ -1,0 +1,96 @@
+---
+- name: List Proxmox storage definitions
+  ansible.builtin.command:
+    argv: [pvesh, get, /storage, --output-format, json]
+  register: vm_backup_storage_list
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Select the managed backup storage
+  ansible.builtin.set_fact:
+    vm_backup_storage: >-
+      {{ vm_backup_storage_list.stdout | from_json | selectattr('storage', 'equalto', vm_backup_storage_id)
+         | first | default({}) }}
+  no_log: true
+
+# PVE fixes the type and path at creation. A conflicting storage needs operator review.
+- name: Require an existing backup storage to match the intended type and path
+  ansible.builtin.assert:
+    that:
+      - vm_backup_storage.type == 'dir'
+      - vm_backup_storage.path == vm_backup_storage_path
+    fail_msg: >-
+      Storage {{ vm_backup_storage_id }} already exists with a different type or path.
+      Expected dir at {{ vm_backup_storage_path }}. Review this storage ID in Proxmox.
+  when: vm_backup_storage != {}
+
+- name: Compare backup storage options
+  ansible.builtin.set_fact:
+    vm_backup_storage_differs: >-
+      {{ vm_backup_storage.content | default('') != 'backup'
+         or vm_backup_storage.is_mountpoint | default('') | string not in ['1', 'yes', 'on', 'true', vm_backup_storage_path]
+         or vm_backup_storage.disable | default(false) | bool
+         or vm_backup_storage.nodes | default(inventory_hostname) != inventory_hostname }}
+
+- name: Report planned backup storage change
+  ansible.builtin.debug:
+    msg:
+      storage: "{{ vm_backup_storage_id }}"
+      before: "{{ vm_backup_storage | dict2items | selectattr('key', 'in', ['type', 'path', 'content', 'is_mountpoint', 'disable', 'nodes']) | items2dict }}"
+      after:
+        type: dir
+        path: "{{ vm_backup_storage_path }}"
+        content: backup
+        is_mountpoint: '1'
+        disable: 0
+        nodes: "{{ inventory_hostname }}"
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - vm_backup_storage_differs
+
+- name: Register mounted directory as Proxmox backup storage
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - create
+      - /storage
+      - --storage
+      - "{{ vm_backup_storage_id }}"
+      - --type
+      - dir
+      - --path
+      - "{{ vm_backup_storage_path }}"
+      - --content
+      - backup
+      - --is_mountpoint
+      - '1'
+      - --nodes
+      - "{{ inventory_hostname }}"
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - vm_backup_storage == {}
+
+- name: Update Proxmox backup storage options
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - set
+      - "/storage/{{ vm_backup_storage_id }}"
+      - --digest
+      - "{{ vm_backup_storage.digest }}"
+      - --content
+      - backup
+      - --is_mountpoint
+      - '1'
+      - --disable
+      - '0'
+      - --nodes
+      - "{{ inventory_hostname }}"
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - vm_backup_storage != {}
+    - vm_backup_storage_differs

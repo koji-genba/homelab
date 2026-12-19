@@ -33,12 +33,13 @@ ZFSスナップショット、レプリケーション、NFSサーバー自体�
 できないVMは取得する方針とする。repoから再構築できる状態を目標とし、残る穴は
 [#87](https://github.com/koji-genba/homelab/issues/87)で追跡する。
 ただし、同日の運用者判断でElastiFlowとstashPadDevは失ってよいVMとし、backupを取らない。
-これはrepoから再構築できるという評価によるものではない。結果として、全VMのVM backupを取らない。
+2026-12-19の運用者判断（[#301](https://github.com/koji-genba/homelab/issues/301)）でApps VM（101）のみ
+週次vzdumpを取り、障害時はまずbackupからの復元を試みる。
 再構築には上記の復旧済みNFS/ZFSデータと、[復旧用アーティファクト](#復旧用アーティファクト)が必要である。
 
 | 対象 | repoから再構築できるか | diskとともに失うもの | backup |
 | --- | --- | --- | --- |
-| Apps VM（101） | できる。Terraform → Ansible → Compose。tailnet登録とProxmox権限は文書化された手作業。ただし現行12 projectsでの通し再構築は未実証。2026-10-25に実証を見送り、未実証のriskを受容。再実証の契機は[復旧手順](../operations/apps-vm-recovery.md#通し再構築を実証し直す契機)に定める | AdGuardの統計・query log、Sambaのログ、Gatusの履歴、Daguの管理者・履歴・キュー・cache、sparkDashのunit登録（[再登録手順](../operations/sparkdash.md#永続化backup復旧)あり） | 取らない |
+| Apps VM（101） | できる。Terraform → Ansible → Compose。tailnet登録とProxmox権限は文書化された手作業。ただし現行12 projectsでの通し再構築は未実証。2026-10-25に実証を見送り、未実証のriskを受容。再実証の契機は[復旧手順](../operations/apps-vm-recovery.md#通し再構築を実証し直す契機)に定める | AdGuardの統計・query log、Sambaのログ、Gatusの履歴、Daguの管理者・履歴・キュー・cache、sparkDashのunit登録（[再登録手順](../operations/sparkdash.md#永続化backup復旧)あり）。vzdumpで戻せる範囲は取得時点まで | 週次vzdump（snapshot、zstd、keep-last=3）を`vm-backups`に保存する。[pve1運用手順](../operations/proxmox-host-recovery.md#apps-vmの週次vzdump) |
 | Tailscale gateway（102） | できる。template 9000からcloneし、手動登録 → Ansibleでprefs適用 → Terraform / 管理画面でroute承認を行う（Ansible手順は実機未検証）。template 9000はscriptで作成済み（gateway rootでのcloneは未検証） | nodeのidentity（再登録が必要） | 取らない |
 | ElastiFlow（103） | できる。Terraform → 専用Ansible。2026-10-25にVMを作り直して確認（[詳細](../../files/infrastructure/terraform/elastiflow/README.md#再構築性とbackup)） | 過去のフローデータ、Kibanaのdashboardへの変更 | 取らない（過去のフローは不要。VMを作り直し、空のindexから取り込み直す） |
 | stashPadDev（111） | 2026-10-25に[READMEで開発環境を宣言](../../files/infrastructure/terraform/stashpad-dev/README.md#開発環境の再構築)。手順は実機で通し実行しておらず未検証。template 9000はscriptで作成済み（stashPadDev rootでのcloneは未検証） | VMの中にしか無い作業、宣言外の追加ツールや設定 | 取らない（重要ではないUbuntuの開発用VM。VM内だけの作業は運用者が別途pushする） |
@@ -48,7 +49,7 @@ ZFSスナップショット、レプリケーション、NFSサーバー自体�
 
 Apps VMのproject定義は`files/services/compose/*/compose.yaml`を正とする。
 [2026-09-06の再構築実証](../archive/implementation-status.md#phase-3-再構築性の証明2026-09-06全項目合格)は当時の7 projectsでの記録である。
-2026-10-12のpve1確認ではProxmoxのbackup jobもVM backupも無い
+2026-10-12のpve1確認ではProxmoxのbackup jobもVM backupも無かった
 （[確認記録とnamed volumeの復旧範囲](../operations/apps-vm-recovery.md#vm内named-volumeの復旧範囲)）。
 この方針はVMの再構築を対象とし、pve1のZFS pool上のデータ（NFSでmountするアプリのデータ・共有）の保護は別に扱う。
 Hermes Agent VM（104）の記憶・セッション・Runner作業ツリーはrepoから再生成できないため、VM backupの代わりに
@@ -159,8 +160,8 @@ Gatusは`gatus` named volumeにSQLite（`/data/data.db`）の監視履歴とaler
 定義元は各projectの`compose.yaml`と`monitoring/config.yaml`であり、これらはNFS/ZFSデータの
 復旧だけでは戻らない。Gatusのbackup方針は[アプリ更新・promotion・rollback](../operations/application-lifecycle.md#通常のreconcile)、
 VM全体の復旧は[Apps VM復旧](../operations/apps-vm-recovery.md)を参照する。
-Apps VMのdisk喪失時にnamed volume自体は戻らないが、サービスの設定・identityは宣言とsecretから再生成する。
-VM backupを取らない判断と、失う履歴・ログは[再構築性とbackupの方針](#再構築性とbackupの方針)に従う。
+Apps VMのvzdumpからは、対象disk内のnamed volumeを取得時点に戻せる。
+repoから再構築する場合はサービスの設定・identityを宣言とsecretから再生成する。
 確認方法と再生成できる範囲は[VM内named volumeの復旧範囲](../operations/apps-vm-recovery.md#vm内named-volumeの復旧範囲)を参照する。
 
 sparkDashのconfigはApps VMのnamed volume `homelab-sparkdash_sparkdash-config`へ保存する。

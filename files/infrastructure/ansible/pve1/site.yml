@@ -1,5 +1,5 @@
 ---
-- name: Configure pve1 UPS shutdown settings
+- name: Configure pve1 host settings
   hosts: pve
   become: false
   roles:
@@ -7,4 +7,6 @@
       tags: guest_nfs_order
     - role: guest_startup
       tags: guest_startup
+    - role: vm_backup
+      tags: vm_backup
     - nut

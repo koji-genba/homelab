@@ -15,7 +15,7 @@ Apps VMだけを作り直す場合は[Apps VM復旧手順](apps-vm-recovery.md)�
 2. ホストの管理ネットワークを戻す。
 3. ZFS pool、cache-pool、mergerfs、moverを戻す。
 4. NFS exportとmarkerを揃える。
-5. Proxmox datastore、snippetの置き場所、templateを用意する。
+5. Proxmox datastore、backup storage、snippetの置き場所、templateを用意する。
 6. Proxmox API権限と管理端末の入力を用意する。
 7. VM群を復旧する。
 8. ホストとVMの受入確認を行い、結果を記録する。
@@ -30,9 +30,9 @@ Apps VMだけを作り直す場合は[Apps VM復旧手順](apps-vm-recovery.md)�
 - Proxmox ISO、インストール媒体、ローカルconsole / UEFIへ入る手段、ホストroot credential。
 - ディスクのモデル・serial・接続先、ZFS topologyとproperty、ホスト設定の退避記録。
   採取項目は[実機で確認する値](#実機で確認する値)にある。
-- 保持するpoolのデータ、cache-pool上の残存ファイル、必要なVM disk。
-  2026-10-12の確認ではProxmoxのbackup jobもVM backupも無い（[確認記録](#2026-10-12に確認済み)）。
-  vmpoolを新規作成するとVM内データは失われ、現状はbackupから戻せない。Apps VMのnamed volumeは
+- 保持するpoolのデータ、cache-pool上の残存ファイル、必要なVM disk、`vm-backups`のApps VM archive。
+  vmpoolを新規作成するとVM内データは失われる。Apps VMは利用できるvzdumpから復元する。
+  Apps VMのnamed volumeは
   [復旧範囲](apps-vm-recovery.md#vm内named-volumeの復旧範囲)、ElastiFlowの保存データは
   [データ永続化](../../files/infrastructure/terraform/elastiflow/README.md#データ永続化)を確認する。
 - gateway・ElastiFlow・stashPadDevでも使うApps VM用API token、pve1 root用SSH key、各rootの非秘密のlocal入力。
@@ -175,8 +175,9 @@ by-idと再構築前の採取記録で照合する。
 ### vmpool
 
 vmpoolを保持する場合はimportし、既存VM diskの復元・stateとの対応を先に確認する。
-以下はVM diskを破棄して新規作成する場合だけ使う。現状VM backupは無いため、保持するVM内データの
-退避・復旧元を別途確保し、対象serialを照合してから進む。保持するpoolのdiskを選択しない。
+以下はVM diskを破棄して新規作成する場合だけ使う。保持するVM内データの退避・復旧元を確保し、
+Apps VMをvzdumpから戻す場合は`vm-backups`上のarchiveを確認する。
+対象serialを照合してから進み、保持するpoolのdiskを選択しない。
 
 対象diskのby-idを実機で確認し、`nvme0n1`全体を指すリンク名を確認する。
 
@@ -249,7 +250,8 @@ marker・README・exportと全poolのhealthy、Appsのmount・guard・Samba、�
 WindowsのSMB作成・読み取り・削除を確認した。
 確認範囲と残る確認事項は同運用手順を参照する。
 復旧ではscratchの中身を戻さず、dataset・property・入口権限・marker・README・exportを作り直せばよい。
-以下の一覧はscratchと[Hermes共有](hermes-share.md)の反映後の構成。
+以下の一覧にはscratch、[Hermes共有](hermes-share.md)、[#301](https://github.com/koji-genba/homelab/issues/301)で定義した
+Apps VMのbackup先`vm-backups`を含む。
 scratchに加え、hermesのdataset・継承mountpoint・property・権限・marker・README・exportも
 2026-11-05 10:21 JSTに作成・確認済み。
 hermesもデータを戻さず、quota 2T・property・入口1775・inbox/outbox 2775・marker・日英README・exportを作り直す。
@@ -266,6 +268,7 @@ tank-gen2                     /mnt/tank-gen2
 tank-gen2/data                /mnt/tank-gen2/data
 tank-gen2/data/k8s-volumes    /mnt/tank-gen2/data/k8s-volumes
 tank-gen2/data/shared         /mnt/tank-gen2/data/shared
+tank-gen2/data/vm-backups     /mnt/tank-gen2/data/vm-backups
 tank-gen3                     /mnt/tank-gen3
 tank-gen3/data                /mnt/tank-gen3/data
 tank-gen3/data/ai             /mnt/tank-gen3/data/ai
@@ -412,6 +415,51 @@ pvesh get /storage/local
 cloud-init snippetは各ルートの`main.tf`が生成する。ここでは置き場所だけ用意し、手書きsnippetや
 固定SSH公開鍵を投入しない。Apps VMのimage URL / checksumは`apps-vm/variables.tf`を正とし、
 手動downloadやtemplateへの置き換えは行わない。
+
+Apps VMのbackup用storage契約は、ID `vm-backups`、種類 `dir`、content `backup`、
+path `/mnt/tank-gen2/data/vm-backups`、`is_mountpoint=1`。
+ホスト再構築時はtank-gen2をimportして既存datasetとarchiveを保持し、mount後に
+[週次vzdumpの手順](#apps-vmの週次vzdump)の`vm_backup`タグでstorageとjobを再登録する。
+VM 101を戻すまではjobの実行予定時刻を避けて復旧作業を行う。
+
+### Apps VMの週次vzdump
+
+[#301](https://github.com/koji-genba/homelab/issues/301)のjob `homelab-apps-vm-weekly` はVM 101を
+毎週日曜01:07（pve1のlocal時刻、JST）にsnapshotモードとzstdで取得し、直近3世代を保持する。
+利用が少ない深夜帯を選び、archive-snapshot（毎日04:30）とmover（毎日05:00）より3時間以上早く始める。
+Apps reconcileは起動を基準とした15分間隔のため時刻での分離はできない。変更がある時に再作成するため、
+予定のbackup時間帯にはComposeの変更をmergeせず、初回に所要時間と影響を確認する。
+2026-12-19の確認値はVM disk 40G、使用13G（Docker 7.9G）、tank-gen2の空き7.24T、`scsi0`は`backup=1`。
+
+1. 初回のみ、pve1のrootでdatasetを作る。親からmountpointを継承する。既存datasetは保持する。
+
+   ```bash
+   zfs create tank-gen2/data/vm-backups
+   findmnt --mountpoint /mnt/tank-gen2/data/vm-backups --types zfs --output SOURCE,TARGET
+   ```
+
+2. 管理端末で構文を検査し、運用者がpve1への確認と反映を行う。`vm_backup`タグに絞るとNUTの復号は走らない。
+   反映後の再確認では`changed=0`を確認する。
+
+   ```bash
+   make ansible-check-pve1
+   make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags vm_backup --check --diff'
+   make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags vm_backup'
+   make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags vm_backup --check --diff'
+   ```
+
+3. 初回はpve1のrootで手動実行する。開始前から終了後までAppsのHTTPS・DNS・SMBの応答を確認する。
+
+   ```bash
+   vzdump 101 --storage vm-backups --mode snapshot --compress zstd
+   pvesm list vm-backups --content backup --vmid 101
+   ```
+
+   vzdumpの出力またはProxmoxのtask logでsnapshotモード、開始・終了時刻、所要時間、成功を確認する。
+   一覧のSize欄の圧縮後サイズと、実行中にVMの停止やサービスの応答断があったかを記録する。
+4. [別VMIDでの復元手順](apps-vm-recovery.md#別vmidで起動を確認する)で、起動、NICの隔離、NFS mountが無いことを確認する。
+5. 手動取得分を含む4世代目ができる定期jobの前後で`pvesm list vm-backups --content backup --vmid 101`を比較し、
+   task logのprune結果と、保護設定のない最新3世代が残ることを確認する。保護した世代は別枠で保持される。
 
 ### template VM 9000
 
@@ -575,8 +623,8 @@ VMごとの再構築性とbackupの方針は[現行アーキテクチャ](../arc
 VMID 104 / 105（Hermes Agent / Runner）は2026-10-12時点では存在せず、上の`qm list`確認記録には含まれない。
 復旧時の宣言値は各Terraformルート（`main.tf`と`variables.tf`）を正とする。
 
-1. Apps VMを戻す。NFSが揃ってから[復旧フロー](apps-vm-recovery.md#復旧フロー)に従い、
-   `make terraform-plan` / `make terraform-apply`、`make ansible-apply`を使う。
+1. Apps VMを戻す。NFSが揃ってから、利用できるarchiveがあれば[vzdumpから復元](apps-vm-recovery.md#第一選択としてvzdumpから復元する)する。
+   repoから再構築する場合は[復旧フロー](apps-vm-recovery.md#復旧フロー)に従う。
    [tailnet再登録](apps-vm-tailnet.md#現在の手順apps-vmを再構築再登録するとき)を含み、
    tailnet IPは`group_vars/apps.yml`の`apps_tailnet_ip`へ合わせる。DNSとSMBはApps VMが提供する。
 2. gatewayを戻す。template 9000が必要で、Terraform後の手動tailnet登録 → Ansible prefs適用（未検証）→ route / exit node承認は

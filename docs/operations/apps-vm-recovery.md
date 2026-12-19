@@ -3,8 +3,54 @@
 ホストごと作り直す場合は[Proxmoxホスト復旧手順](proxmox-host-recovery.md)から始める。
 
 - 開始条件: Proxmoxが導入済みで、NFS/ZFSデータが外部手順で復旧済み
-- 目標: Git管理の定義から全アプリケーション機能を復旧する
+- 目標: Apps VMとアプリケーション機能を復旧する
 - アーキテクチャ: [現行アーキテクチャと復旧目標](../architecture/target-state.md)
+
+## 第一選択としてvzdumpから復元する
+
+2026-12-19の運用者判断（[#301](https://github.com/koji-genba/homelab/issues/301)）でApps VM（101）の
+週次vzdumpを`vm-backups`に保存する。復元に使える世代があれば、まずそのarchiveを使う。
+VM設定とbackup対象diskの内容は取得時点に戻る。NFS上のデータは別途復旧し、
+復元時点のアプリと現在のNFSデータのschemaが合うことを確認する。
+復元に使える世代が無い場合や復元に失敗した場合は、repoからの[復旧フロー](#復旧フロー)へ進む。
+
+### 別VMIDで起動を確認する
+
+pve1のrootで`pvesm list vm-backups --content backup --vmid 101`を実行してarchiveを選ぶ。
+`qm list`と`pct list`でVMID 901が未使用であることと、`vmpool`の空き容量を確認する。
+901が使用済みなら、以下の901をすべて別の空きVMIDに置き換える。
+archiveのファイル名は一覧に出たものへ置き換える。
+
+```bash
+qmrestore /mnt/tank-gen2/data/vm-backups/dump/vzdump-qemu-101-YYYY_MM_DD-HH_MM_SS.vma.zst 901 --storage vmpool --unique --start 0
+qm set 901 --onboot 0 --delete net0
+qm config 901
+```
+
+`--unique`はMACを変えるための指定で、guest内の固定IPやTailscaleの状態は引き継がれる。
+起動前に`qm config 901`で全`net*`が外れていることを確認する。追加NICがあれば同様に外す。
+NICを外した状態でProxmox consoleを開き、`qm start 901`で起動する。GRUBの起動項目を`e`で開き、
+`linux`行に`fstab=no`を追記してCtrl+Xでその回だけ起動する。これで`/etc/fstab`のNFS mount待ちを省ける。
+[systemd-fstab-generator](https://www.freedesktop.org/software/systemd/man/latest/systemd-fstab-generator.html#fstab=)
+
+起動後はguest agent経由でroot filesystem、Docker volumeのdirectory、NFS mountの有無を確認する。
+
+```bash
+qm guest exec 901 -- /usr/bin/findmnt --mountpoint /
+qm guest exec 901 -- /usr/bin/test -d /var/lib/docker/volumes
+qm guest exec 901 -- /usr/bin/findmnt -t nfs,nfs4
+```
+
+最初の2つのguest execは`exitcode: 0`、NFSの確認は出力なしで`exitcode: 1`を期待する。
+結果を記録し、`qm shutdown 901`の後に`qm status 901`が`stopped`になることを確認する。
+
+### 本番VM 101へ戻す
+
+復元する世代とその後に失われるVM内の更新を確認する。既存の101が残っている場合は停止して退避し、
+元へ戻す経路を確保してから101を空ける。上書きが必要な場合は対象と復旧元を個別に確認する。
+101が空いた状態で、選んだarchiveを`qmrestore <archiveの絶対path> 101 --storage vmpool --start 0`で戻す。
+起動前に`qm config 101`でdisk・NIC・VLANを照合し、NFS export・markerと本番IPの重複が無いことを確認する。
+起動後は[復旧の検証](#復旧の検証)を行い、Terraform stateとの対応と次回planの差分を確認する。
 
 ## 実証の範囲
 
@@ -45,13 +91,14 @@ VM内の状態を引き継ぐものではない。詳細な設定・操作・受
 | [Open WebUI](open-webui.md#再deploy) | Compose・NFS mount。DB・ユーザー設定・署名鍵は既存NFSデータから利用 | NFS directory・marker・既存データの復旧、DGX APIとlogin/chatの確認 | VM内に復元すべき永続dataはない。NFS上のDB・署名鍵は保護対象 |
 | [SearXNG / MCP](searxng.md#再deploy) | 設定・container、instance secretの再生成、空cache。MCPはstateless | 外部検索先、MCP呼出し、Open WebUIの検索連携の確認 | cache、旧instance secret |
 | [sparkDash](sparkdash.md#永続化backup復旧) | image・空config volume、暗号化runtime bundleからtoken・任意SSH鍵を再配置 | DGX account/authorized_keysの準備、UIで2台を再登録、fingerprint照合、登録後再起動 | unit/settings/history/known_hosts、volume内に保存したsecret等。保存内容が増えたらbackup方針を見直す |
-| [hf-downloader](hf-downloader.md) | Gitの設定・DAG・helper、空のDagu状態volume、任意token（省略時は空file）の再配置 | 既存ai mount・marker・書込権限の確認、デプロイ直後の`/setup`で管理者作成、必要な取得の再投入 | Daguの管理者・実行履歴・ログ・キュー・HF_HOME・ロック（backup対象外）。ai上のモデル・データセットは再取得可能でsnapshot対象外 |
+| [hf-downloader](hf-downloader.md) | Gitの設定・DAG・helper、空のDagu状態volume、任意token（省略時は空file）の再配置 | 既存ai mount・marker・書込権限の確認、デプロイ直後の`/setup`で管理者作成、必要な取得の再投入 | Daguの管理者・実行履歴・ログ・キュー・HF_HOME・ロック。ai上のモデル・データセットは再取得可能でsnapshot対象外 |
 | [Homepage](homepage.md#ログと復旧) | Gitの静的設定、Gatus共用Basic Authの再配置、tmpfs | 画面・リンクの確認 | tmpfs上のlogs・生成ファイル |
-| [Gatusの永続化](application-lifecycle.md#通常のreconcile) | Git設定・通知credential、空SQLite volume | 障害・復旧通知の受入 | 監視履歴・alert状態（backup対象外） |
+| [Gatusの永続化](application-lifecycle.md#通常のreconcile) | Git設定・通知credential、空SQLite volume | 障害・復旧通知の受入 | 監視履歴・alert状態 |
 
 ## VM内named volumeの復旧範囲
 
-named volumeはNFSデータやTerraform stateからは復元されない。正となる一覧・container内のpathは
+対象disk上のnamed volumeはvzdumpで取得時点に戻る。以下の表はrepoから再構築する場合の扱いを示す。
+正となる一覧・container内のpathは
 各`files/services/compose/<project>/compose.yaml`の`volumes:`で確認する。
 
 | project | named volume / container内path | 復旧時の扱い |
@@ -61,18 +108,17 @@ named volumeはNFSデータやTerraform stateからは復元されない。正�
 | samba | `samba-state` / `/var/lib/samba`、`samba-logs` / `/var/log/samba` | ログは戻らない。identityの再生成は2026-10-12に[compose.yaml](../../files/services/compose/samba/compose.yaml)が固定するimageの`/usr/local/bin/docker-entrypoint.sh`を読んで確認済み。起動のたびに`/var/lib/samba`の`passdb.tdb`・`secrets.tdb`・`group_mapping.tdb`・`*.tdb`を削除し、Gitの`config/users.json`の`localSid`を`net setlocalsid`で設定する。group / userのuid・gid・ridと`/run/samba-secrets`のpasswordから同じidentityを再生成する。共有設定はGitの`config/smb.conf`、passwordはsecrets roleから再配置する |
 | searxng | `searxng-cache` / `/var/cache/searxng` | 喪失を許容するcache（[SearXNG運用](searxng.md#構成)） |
 | sparkdash | `sparkdash-config` / `/app/config` | unit/settings/history等。[backup・復旧方針](sparkdash.md#永続化backup復旧)に従う |
-| hf-downloader | `dagu-state` / `/var/lib/dagu` | 管理者・履歴・ログ・キュー・HF_HOME・ロック。backupせず喪失を許容し、再deploy後に`/setup`と再投入を行う |
-| monitoring | `gatus` / `/data` | 監視履歴・alert状態。backup対象外（[共通手順](application-lifecycle.md#通常のreconcile)） |
+| hf-downloader | `dagu-state` / `/var/lib/dagu` | 管理者・履歴・ログ・キュー・HF_HOME・ロック。喪失を許容し、再deploy後に`/setup`と再投入を行う |
+| monitoring | `gatus` / `/data` | 監視履歴・alert状態の喪失を許容する（[共通手順](application-lifecycle.md#通常のreconcile)） |
 
 Samba imageを更新した場合は、上表の再生成動作を再確認する必要がある。
 Homepageにはnamed volumeがない。2026-10-12にpve1で確認したところ、Proxmoxのbackup jobも既存の
 VM backupも無かった。`/etc/pve/jobs.cfg`は存在せず、`/etc/pve/vzdump.cron`にjobの行は無く、
 `pvesm list <storage> --content backup`は`local` / `local-lvm` / `vmpool`とも0件、
 `/var/lib/vz/dump`は空だった。`storage.cfg`にPBS / NFS / CIFSのbackup先も無い。
-Apps VMはrepoから機能を再構築する方針とし、VM backupを取らない。
 2026-10-25の見送り判断では当時の構成の通し再構築が未実証であることと、ローカルstateの喪失を受け入れた。
-現行設計ではhf-downloaderも含め、以下の喪失を許容する。
-diskとともに失うのはAdGuardの統計・query log、Sambaのログ、Gatusの履歴、sparkDashのunit登録、Daguの管理者・履歴・キュー・cacheなどである。
+2026-12-19に週次vzdumpを取る方針に変更した。repoから作り直す場合に失うのはAdGuardの統計・query log、
+Sambaのログ、Gatusの履歴、sparkDashのunit登録、Daguの管理者・履歴・キュー・cacheなどである。
 [再構築性とbackupの方針](../architecture/target-state.md#再構築性とbackupの方針)に従い、
 上表の再生成・再配置はvolumeの復元とは区別する。
 
@@ -296,6 +342,8 @@ identityの変更をTerraform applyで行わない。
    期限を確認し、切れていれば新しいtokenを発行して、KeePassXCの共通tokenを更新し、全6 rootで`terraform@pve!terraform`を環境変数へ注入し直す。
 
 ## 復旧フロー
+
+vzdumpからの復元ができない場合は、以下の手順でrepoから再構築する。
 
 実証済みの範囲と見送り判断は[実証の範囲](#実証の範囲)を参照する。
 2026-10-12にhost-key確認の順序などを実装に合わせて並べ替え、前提を補った。

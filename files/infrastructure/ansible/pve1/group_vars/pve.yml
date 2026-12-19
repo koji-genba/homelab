@@ -25,3 +25,14 @@ guest_startup_vms:
     startup: order=3,down=180
   - vmid: 111
     startup: order=3,down=180
+
+# #301: Use pve1 local time, ahead of archive-snapshot (04:30) and mover (05:00).
+vm_backup_storage_id: vm-backups
+vm_backup_storage_path: /mnt/tank-gen2/data/vm-backups
+vm_backup_dataset: tank-gen2/data/vm-backups
+vm_backup_job_id: homelab-apps-vm-weekly
+vm_backup_vmids: [101]
+vm_backup_schedule: sun 01:07
+vm_backup_keep_last: 3
+vm_backup_compress: zstd
+vm_backup_mode: snapshot
