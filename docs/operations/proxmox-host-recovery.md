@@ -425,7 +425,7 @@ VM 101を戻すまではjobの実行予定時刻を避けて復旧作業を行�
 ### Apps VMの週次vzdump
 
 [#301](https://github.com/koji-genba/homelab/issues/301)のjob `homelab-apps-vm-weekly` はVM 101を
-毎週日曜01:07（pve1のlocal時刻、JST）にsnapshotモードとzstdで取得し、直近3世代を保持する。
+毎週日曜01:00（pve1のlocal時刻、JST）にsnapshotモードとzstdで取得し、直近3世代を保持する。
 利用が少ない深夜帯を選び、archive-snapshot（毎日04:30）とmover（毎日05:00）より3時間以上早く始める。
 Apps reconcileは起動を基準とした15分間隔のため時刻での分離はできない。変更がある時に再作成するため、
 予定のbackup時間帯にはComposeの変更をmergeせず、初回に所要時間と影響を確認する。

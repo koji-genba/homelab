@@ -62,7 +62,7 @@ RefuseManualStart/Stopのpve-guestsをrestartしない。初回checkはディレ
 `vm_backup` roleは`group_vars/pve.yml`に従って`vm-backups` storageと
 `homelab-apps-vm-weekly` jobを管理する。datasetのmountを読み取りで検査し、
 storageは`is_mountpoint`でmountがないときにofflineになる。jobはVM 101のみ、
-日曜01:07 JST、snapshot・zstd、直近3世代。check modeでは差がある設定の変更前後を表示する。
+日曜01:00 JST、snapshot・zstd、直近3世代。check modeでは差がある設定の変更前後を表示する。
 `--tags vm_backup`でdataset作成後にstorageとjobの設定だけを扱える。datasetの手動作成と
 初回backup・復元の確認は[pve1運用手順](../../../../docs/operations/proxmox-host-recovery.md#apps-vmの週次vzdump)に従う。
 

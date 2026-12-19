@@ -32,7 +32,7 @@ vm_backup_storage_path: /mnt/tank-gen2/data/vm-backups
 vm_backup_dataset: tank-gen2/data/vm-backups
 vm_backup_job_id: homelab-apps-vm-weekly
 vm_backup_vmids: [101]
-vm_backup_schedule: sun 01:07
+vm_backup_schedule: sun 01:00
 vm_backup_keep_last: 3
 vm_backup_compress: zstd
 vm_backup_mode: snapshot
