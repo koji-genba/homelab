@@ -491,7 +491,7 @@ TEI 429 retries are bounded; exhausted embedding/rerank retries fail recall. See
 
 WS18 (2026-10-18): reranker uses `images/tei-reranker-onnx/` (FP32 opset17, tanh GELU matching Candle) and `--model-id /model`; Ansible fetches only embedding. CI `tei-reranker-onnx-image.yml` runs `scripts/tests/tei-reranker-parity.py` (all ranks, score error ≤1e-4, 24 synthetic inputs) before publishing; the existing all-zero gate blocks startup until digest transcription. Reranker retains C64 / workers6 / 6 CPU / 4g, now no swap; ORT batch ceiling is 8 and intra-op threads use quota-aware num_cpus 1.17 (6). Embedding stays Candle (C128 / threads4 / 4 CPU / 8g). See the dated ADR-0008 supplement and runbook for licenses, export provenance and measurements.
 
-2026-12-19: the embedding pin and both reranker build stages use the TEI cpu-1.10.1 OCI index digest. Compose still uses the published cpu-1.9.4-based reranker digest. A follow-up PR will pin the cpu-1.10.1-based image after CI validates and publishes it.
+2026-12-19: the embedding pin and both reranker build stages use the TEI cpu-1.10.1 OCI index digest. The cpu-1.10.1-based reranker image (`928fa3bf…`, published by the main workflow run after #289) is pinned in Compose.
 
 
 UPS implementation (#158): [pve1 root](../files/infrastructure/ansible/pve1/README.md) manages Debian NUT, UPS guest startup and pve-guests/NFS ordering;
