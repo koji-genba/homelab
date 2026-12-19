@@ -157,10 +157,9 @@ services:
 
   reranker:
     # Built by .github/workflows/tei-reranker-onnx-image.yml (pinned FP32 ONNX
-    # with Candle-compatible tanh GELU on TEI cpu-1.9.4 ORT). Pinned to the
-    # digest published by the first workflow run (tag cpu-1.9.4, 2026-10-18).
-    # Update this digest after the cpu-1.10.1 rebuild is published.
-    image: ghcr.io/koji-genba/homelab-tei-reranker-onnx@sha256:16c19a3819abd2db50b9113af52cc612d5acbc804557888ce48f668a4e519edf
+    # with Candle-compatible tanh GELU on TEI cpu-1.10.1 ORT). Pinned to the
+    # digest published by workflow run 50457223724 (tag cpu-1.10.1, 2026-12-19).
+    image: ghcr.io/koji-genba/homelab-tei-reranker-onnx@sha256:928fa3bf487e30885a722d2dfbaf9a9d815ad0c6c51c151ff04ec84e3203b9f7
     restart: unless-stopped
     # ORT uses num_cpus 1.17 (cgroup v1/v2 quota aware) for intra-op threads:
     # 6 CPU quota -> 6 threads; OMP/MKL/Rayon envs alone do not set ORT threads.

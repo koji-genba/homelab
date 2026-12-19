@@ -86,7 +86,7 @@ WS7cのF3再生はreranker 4 CPUで約6.23秒、6 CPUで約5.07秒だった。
 
 2026-12-19の更新で、embeddingとrerankerのbuild元を**cpu-1.10.1**のindex digest
 `65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f`に揃える。
-Composeのrerankerはcpu-1.9.4ベースの公開済みdigestを使い、新imageの検証・公開後に別PRで切り替える。
+Composeのrerankerは、#289のマージ後にmainのworkflowが公開したcpu-1.10.1ベースのdigest `928fa3bf…`に切り替えた。
 WS13cで発生したQueueCommandキュー満杯時のpanicへの対策（上流#726）はcpu-1.10.1にも入っている。
 入力ごとにpermitを即時取得するため、従来C=16では単一の20/30候補rerankでも429になる。
 embeddingの`--max-concurrent-requests`は**128**（2同時×32入力+64）、rerankerは**64**（1同時×最大32入力+32）とする。
