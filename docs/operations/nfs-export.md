@@ -293,7 +293,7 @@ Open WebUIのdirectory名、Apps VMのmount先、markerと `compose.env` はそ�
   pvesm list vm-backups --content backup --vmid 101
   exportfs -v
   grep -E '^/mnt/tank-gen2/data/k8s-volumes[[:blank:]]+' /etc/exports
-  ls -A /etc/exports.d
+  if test -d /etc/exports.d; then ls -A /etc/exports.d; fi
   zfs get mountpoint,mounted,sharenfs tank-gen2/data/k8s-volumes
   zfs list -r -t filesystem tank-gen2/data/k8s-volumes
   zfs list -H -t snapshot -o name | awk '/^tank-gen2\/data\/k8s-volumes@/'
@@ -304,7 +304,7 @@ Open WebUIのdirectory名、Apps VMのmount先、markerと `compose.env` はそ�
 ```
 
 旧親exportは `192.168.10.101/32(rw,sync,no_subtree_check,no_root_squash)` の1行のみ（固有fsidなし）。
-`/etc/exports.d` は空、旧datasetのmountpointは継承値でmountedはyes、sharenfsはoff。
+`/etc/exports.d` は無い（2026-12-19の実施時点）か空、旧datasetのmountpointは継承値でmountedはyes、sharenfsはoff。
 子datasetは無く、snapshotは事前確認時点で0件。新dataset名とmountpointが空いていることを確認する。
 
 **Apps VM（`192.168.10.101`）**。4 mountはすべて `192.168.10.11:/mnt/tank-gen2/data/k8s-volumes/` 配下の
@@ -436,7 +436,12 @@ gh pr merge feat/190-rename-k8s-volumes --merge --admin --delete-branch
 
   exportfs -u "192.168.10.101/32:$old_path"
   cp "$state/exports.after" /etc/exports
-  zfs rename "$old" "$new"
+  # 2026-12-19は exportfs -u 直後の1回目が busy で失敗し、数秒後の再実行で通った。
+  for attempt in 1 2 3 4 5; do
+    if zfs rename "$old" "$new"; then break; fi
+    test "$attempt" -lt 5
+    sleep 5
+  done
   test "$(zfs get -H -o value mountpoint "$new")" = "$new_path"
   findmnt -rn -M "$new_path" -S "$new"
   for project in sillytavern stashpad-prod stashpad-staging; do
