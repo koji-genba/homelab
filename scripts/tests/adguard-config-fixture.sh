@@ -60,6 +60,10 @@ rendered = template.render(**context)
 parsed = yaml.safe_load(rendered)
 assert parsed["schema_version"] == 34
 assert parsed["http"]["doh"]["routes"]
+assert parsed["dns"]["anonymize_client_ip"] is False
+assert parsed["dns"]["use_http3_upstreams"] is False
+assert "use_http3_upstream" not in parsed["dns"]
+assert "anonymize_client_ip" not in parsed["querylog"]
 assert parsed["dns"]["enable_dnssec"] is True
 assert parsed["dns"]["cache_optimistic_answer_ttl"] == "30s"
 assert parsed["dns"]["cache_optimistic_max_age"] == "12h"
