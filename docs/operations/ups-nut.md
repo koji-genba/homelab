@@ -65,6 +65,7 @@ cloneの読み取りでは未指定startupをstateへ取り込まない分岐も
 PR #172で `guest_nfs_order` roleが
 `/etc/systemd/system/pve-guests.service.d/50-homelab-nfs-order.conf` に `After=nfs-server.service` を配置する。
 VM停止完了→NFSサーバー→mergerfs→ZFSの順を意図し、起動はその逆でNFS準備後にVMを起動する。
+mergerfsとZFSの順序は`mergerfs_mount` roleのfstab宣言にある`x-systemd.requires=zfs-mount.service`で指定する。
 Afterは両unitが起動・停止するときの順序指定であり、NFS起動の成功まで保証する依存ではない。
 配置後はdaemon-reloadだけを行う。pve-guestsはRefuseManualStart/Stopのためrestartしない。
 2026-10-31 20:49に反映済み。11-01のFSD試験でVM全停止→NFS停止→mergerfs unmountと、

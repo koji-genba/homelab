@@ -1,0 +1,121 @@
+---
+- name: Read mergerfs package status
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, '--showformat=${db:Status-Status}', mergerfs]
+    expand_argument_vars: false
+  register: mergerfs_mount_package
+  check_mode: false
+  changed_when: false
+  failed_when: mergerfs_mount_package.rc not in [0, 1]
+
+- name: Require mergerfs to be installed
+  ansible.builtin.assert:
+    that:
+      - mergerfs_mount_package.rc == 0
+      - mergerfs_mount_package.stdout == 'installed'
+    fail_msg: >-
+      Install the Debian mergerfs package before running this role. See docs/operations/proxmox-host-recovery.md.
+
+- name: Read the source and filesystem type at each exact branch mountpoint
+  ansible.builtin.command:
+    argv: [findmnt, --mountpoint, "{{ item.path }}", --noheadings, --raw, --output, 'SOURCE,FSTYPE']
+  loop: "{{ mergerfs_mount.branches }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: mergerfs_mount_branch_mounts
+  check_mode: false
+  changed_when: false
+  failed_when: mergerfs_mount_branch_mounts.rc not in [0, 1]
+
+- name: Require the expected ZFS branch filesystems
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout.split() == [item.item.source, item.item.fstype]
+    fail_msg: >-
+      {{ item.item.path }} must be mounted from {{ item.item.source }} ({{ item.item.fstype }}).
+      findmnt returned {{ item.stdout | default('(not mounted)', true) }}.
+  loop: "{{ mergerfs_mount_branch_mounts.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+
+- name: Read the source and filesystem type at the exact union mountpoint
+  ansible.builtin.command:
+    argv: [findmnt, --mountpoint, "{{ mergerfs_mount.path }}", --noheadings, --raw, --output, 'SOURCE,FSTYPE']
+  register: mergerfs_mount_union
+  check_mode: false
+  changed_when: false
+  failed_when: mergerfs_mount_union.rc not in [0, 1]
+
+- name: Require the expected mergerfs union or an unmounted recovery target
+  ansible.builtin.assert:
+    that:
+      - >-
+        (mergerfs_mount_union.rc == 0
+        and mergerfs_mount_union.stdout.split() == [mergerfs_mount_source, mergerfs_mount.fstype])
+        or (mergerfs_mount_union.rc == 1 and mergerfs_mount_allow_unmounted | default(false) | bool)
+    fail_msg: >-
+      {{ mergerfs_mount.path }} must be mounted from {{ mergerfs_mount_source }} ({{ mergerfs_mount.fstype }}).
+      findmnt returned {{ mergerfs_mount_union.stdout | default('(not mounted)', true) }}.
+      For an unmounted host rebuild, see docs/operations/proxmox-host-recovery.md.
+
+- name: Read the existing fstab
+  ansible.builtin.slurp:
+    src: /etc/fstab
+  register: mergerfs_mount_fstab
+
+- name: Require at most one fstab entry for the union mountpoint
+  ansible.builtin.assert:
+    that: mergerfs_mount_fstab_entries | length <= 1
+    fail_msg: >-
+      Found {{ mergerfs_mount_fstab_entries | length }} entries for {{ mergerfs_mount.path }} in /etc/fstab.
+      Resolve the duplicate entries before re-running the role.
+
+# lineinfile edits only the exact target's row and supplies check-mode diff.
+# Compare the fields first so spacing and option order alone never trigger a write.
+- name: Set only the union fstab entry when its fields differ
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: "{{ mergerfs_mount_fstab_pattern }}"
+    line: "{{ mergerfs_mount_fstab_desired | join('  ') }}"
+    backup: true
+  when: not mergerfs_mount_fstab_matches
+  notify: Reload systemd for mergerfs fstab
+
+- name: Inspect the running union
+  when: mergerfs_mount_union.rc == 0
+  vars:
+    mergerfs_mount_processes: "{{ mergerfs_mount_cmdlines.stdout | from_json }}"
+    mergerfs_mount_process: "{{ mergerfs_mount_processes | first }}"
+  block:
+    - name: Read mergerfs arguments for the union from procfs
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - "{{ lookup('ansible.builtin.file', 'read_mergerfs_cmdline.py') }}"
+          - "{{ mergerfs_mount.path }}"
+      register: mergerfs_mount_cmdlines
+      check_mode: false
+      changed_when: false
+
+    - name: Report if a unique mergerfs process could not be identified
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: Found {{ mergerfs_mount_processes | length }} mergerfs processes for {{ mergerfs_mount.path }}.
+          Verify the mount's running process on pve1.
+      when: mergerfs_mount_processes | length != 1
+
+    - name: Report branch or option drift in the running mergerfs process
+      ansible.builtin.debug:
+        msg:
+          warning: >-
+            WARNING: Running mergerfs for {{ mergerfs_mount.path }} differs from the declaration.
+            Schedule a remount in a maintenance window with NFS/SMB downtime.
+            Follow docs/operations/tiered-storage.md (daemon-reload, then stop/start mnt-shared.mount).
+          running: "{{ mergerfs_mount_runtime_current }}"
+          desired: "{{ mergerfs_mount_runtime_desired }}"
+      when:
+        - mergerfs_mount_processes | length == 1
+        - mergerfs_mount_runtime_current != mergerfs_mount_runtime_desired
+      changed_when: ansible_check_mode

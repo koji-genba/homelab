@@ -280,12 +280,20 @@ cache-poolを新規に戻す場合の残存ファイルの復元元は、採取�
 repoにはcache-pool作成を自動化する定義が無いため、ここで新規作成コマンドは定義しない。
 
 2026-10-12のpackageは`mergerfs 2.40.2-5`、`nfs-kernel-server 1:2.8.3-1`だった。
-mergerfsを導入し、[fstab設定](tiered-storage.md#etcfstabmergerfsマウント)を復元する。
-`x-systemd.requires=zfs-mount.service`も復元し、ZFSのmount完了後にmergerfsをmountさせる。
-両branchが`/mnt/cache-sata`と`/mnt/tank-gen2/data/shared`へ正しくmountされていることを確認してから、
-`mkdir -p /mnt/shared`、`systemctl daemon-reload`、`systemctl start mnt-shared.mount`でunion mountを戻す。
-SSHセッションのcgroupへmergerfsを残さないため、手動のmountコマンドで起動しない。
-cache-poolの`autotrim=on`とAHCI接続も同文書に従って確認する。
+Debianのmergerfs packageを導入し、両branchが`/mnt/cache-sata`と`/mnt/tank-gen2/data/shared`へ
+正しくmountされていることを確認する。レビュー済みの`group_vars/pve.yml`を使い、管理端末でpve1 Ansibleの
+`mergerfs_mount` roleを実行して、`x-systemd.requires=zfs-mount.service`を含むfstab行を復元する。
+unionを起動する前の復旧時は、未mountを許容する`mergerfs_mount_allow_unmounted=true`を指定する。
+
+```sh
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags mergerfs -e mergerfs_mount_allow_unmounted=true --check --diff'
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags mergerfs -e mergerfs_mount_allow_unmounted=true'
+```
+
+復元後はpve1で`mkdir -p /mnt/shared`、`systemctl daemon-reload`、`systemctl start mnt-shared.mount`を順に実行し、
+systemdのmount unit配下でunionを起動する。管理端末で復旧用変数を外して
+`make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags mergerfs --check --diff'`を実行し、`changed=0`を確認する。
+cache-poolの`autotrim=on`とAHCI接続は[Tiered Storage](tiered-storage.md)に従って確認する。
 
 ### 2026-10-27の起動時import対策と確認
 
@@ -684,7 +692,7 @@ systemctl show pve-guests.service -p After
   現行契約はvmpool・tank-gen1・tank-gen2・tank-gen3・cache-poolの5本で、新規追加したpoolも含める。
   `journalctl -b -o short-precise`で個別import → `zfs-mount.service` → `mnt-shared.mount` →
   `nfs-server.service`の順序と各unitの成功を確認する。依存一覧にあるだけでimport成功とは判断しない。
-- mergerfsのbranch順序・optionが[Tiered Storage](tiered-storage.md#設定)と一致すること。
+- [mergerfsのcheck/diff](tiered-storage.md#etcfstabmergerfsマウント)で、fstab行と稼働中のbranch順序・optionが宣言と一致すること。
 - exportのpath / client / optionと全markerの内容が[NFS契約](nfs-export.md#マーカー契約)と一致すること。
   例えば`cat /mnt/tank-gen2/data/shared/.homelab-export-shared`で`shared`、
   `cat /mnt/tank-gen2/data/shared/.homelab-export-shared-hdd`で`shared-hdd`を確認し、残りも契約表と照合する。
@@ -713,7 +721,7 @@ KeePassXCや運用記録に保存して復旧時の照合元にする。
 | 5 poolのtopology・ONLINE、cache-poolのautotrim | `zpool list`、`zpool status -P`、`zpool get autotrim cache-pool` |
 | dataset mountpoint、Phase 5直前snapshotの現存 | `zfs list -d 2`、`zfs list -t snapshot` |
 | NIC名`nic0`、bridge / VLAN 10設定 | `cat /etc/network/interfaces` |
-| mergerfs / NFS package、fstab、union mount | `dpkg-query -W mergerfs nfs-kernel-server`、`cat /etc/fstab`、`findmnt -M /mnt/shared -o SOURCE,FSTYPE,OPTIONS` |
+| mergerfs / NFS package、fstab、union mount | `dpkg-query -W mergerfs nfs-kernel-server`、`findmnt -M /mnt/shared -o SOURCE,FSTYPE,OPTIONS`。管理端末から`make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags mergerfs --check --diff'`でfstab行と稼働中の引数を宣言と照合 |
 | moverのrepoとの一致、root cron、logrotate配置先 | `sha256sum /usr/local/bin/mover.sh`（repoと比較）、`crontab -l`、`ls -l /etc/logrotate.d/mover.logrotate` |
 | APT suite・component・有効/無効の状態 | `cat /etc/apt/sources.list /etc/apt/sources.list.d/*.sources` |
 | storage.cfgのcontent、storageのactive状態、VM一覧 | `cat /etc/pve/storage.cfg`、`pvesm status`、`qm list` |
@@ -746,8 +754,8 @@ VM初回構築・OS reboot・本番DR・Runner/NFSは実機未検証である。
 ## NUTとVM停止順の復元（未検証）
 
 ホストを作り直したら、USBのCPJ1200を接続し、管理端末からpve1専用Ansible rootを反映する。
-NUT、UPS停止に使うVM startup、pve-guestsのNFS順序、NFS exportを管理する。
-mover・mergerfs・zfs-import@は上記の個別の復旧手順に従う。
+NUT、UPS停止に使うVM startup、pve-guestsのNFS順序、mergerfsのfstab行、NFS exportを管理する。
+mergerfsの初回起動、mover、`zfs-import@`は上記の復旧手順に従う。
 シークレット・known_hostsの準備、check→apply、UPSの読み取りと停止・復電試験は
 [UPS / NUT運用](ups-nut.md)に従う。pve1へage鍵を配置しない。
 

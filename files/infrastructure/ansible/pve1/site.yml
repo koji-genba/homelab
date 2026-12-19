@@ -9,6 +9,8 @@
       tags: guest_startup
     - role: vm_backup
       tags: vm_backup
+    - role: mergerfs_mount
+      tags: mergerfs
     - role: nfs_exports
       tags: nfs_exports
     - nut

@@ -125,7 +125,7 @@ homelab/
 │   │   ├── ansible/apps/         # site.yml + 8 roles + group_vars/inventory (+ *.example)
 │   │   ├── ansible/gateway/      # registered gateway prefs: site.yml, group_vars/gateway.yml, ansible.cfg; tracked inventory/hosts.yml + example
 │   │   ├── ansible/elastiflow/   # VM 103 native packages/config + commit/checksum-pinned dashboards; separate manual apply
-│   │   ├── ansible/pve1/         # NUT, guest_startup, guest_nfs_order, vm_backup, nfs_exports; manual apply
+│   │   ├── ansible/pve1/         # NUT, guest_startup, guest_nfs_order, vm_backup, mergerfs_mount, nfs_exports; manual apply
 │   │   ├── ansible/agent/        # Agent/Runner VM OS root: site.yml, inventories, group_vars/{all,agent,runner}, roles
 │   │   │                         #   (common, docker, firewall, agent_storage, agent_stack, agent_ops, runner)
 │   │   ├── terraform/            # apps-vm, tailscale, agent-vm, runner-vm, elastiflow, tailscale-gateway, stashpad-dev (CI-validated)
@@ -509,10 +509,14 @@ The pve1 `vm_backup` role checks the manually mounted `tank-gen2/data/vm-backups
 `vm-backups` dir storage and the weekly VM 101 vzdump job. The [pve1 runbook](operations/proxmox-host-recovery.md#apps-vmの週次vzdump)
 covers provisioning, first-run checks, isolated restore testing and retention verification.
 
+The pve1 `mergerfs_mount` role manages the `/mnt/shared` fstab row from `group_vars/pve.yml` before `nfs_exports`.
+Check mode compares the fstab fields and the running process arguments with the declaration.
+An fstab change triggers daemon-reload. The operator schedules any remount using the [Tiered Storage runbook](operations/tiered-storage.md#etcfstabmergerfsマウント).
+
 The pve1 `nfs_exports` role renders `/etc/exports` from `group_vars/pve.yml`, checks exact mounts, and
 reports effective `exportfs -s` drift in check mode. Apply reloads and verifies the export table when
 the file or active exports differ. See the [NFS export runbook](operations/nfs-export.md#ansible反映手順).
-mergerfs fstab, mover/archive-snapshot deployment and `zfs-import@` are follow-ups in #163.
+Mover/archive-snapshot deployment and `zfs-import@` are follow-ups in #163.
 
 2026-10-31 operator report: installation/re-apply (changed=0), both DGX secondary connections, manual reboot NFS/upsmon stop order,
 and 60s/150s dry-run outage tests verified; Discord reached during the outage. pve1 group_vars now select LB charge50/runtime300
