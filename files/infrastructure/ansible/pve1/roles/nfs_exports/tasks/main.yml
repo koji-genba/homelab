@@ -12,6 +12,7 @@
 
 - name: Require the expected filesystem at every export mountpoint
   ansible.builtin.assert:
+    quiet: true
     that:
       - item.rc == 0
       - item.stdout.split() == [item.item.source, item.item.fstype]

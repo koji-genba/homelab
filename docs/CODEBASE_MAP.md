@@ -125,7 +125,7 @@ homelab/
 │   │   ├── ansible/apps/         # site.yml + 8 roles + group_vars/inventory (+ *.example)
 │   │   ├── ansible/gateway/      # registered gateway prefs: site.yml, group_vars/gateway.yml, ansible.cfg; tracked inventory/hosts.yml + example
 │   │   ├── ansible/elastiflow/   # VM 103 native packages/config + commit/checksum-pinned dashboards; separate manual apply
-│   │   ├── ansible/pve1/         # NUT, guest_startup, guest_nfs_order, vm_backup, mergerfs_mount, nfs_exports; manual apply
+│   │   ├── ansible/pve1/         # NUT, guest_startup, guest_nfs_order, vm_backup, mergerfs_mount, storage_jobs, nfs_exports; manual apply
 │   │   ├── ansible/agent/        # Agent/Runner VM OS root: site.yml, inventories, group_vars/{all,agent,runner}, roles
 │   │   │                         #   (common, docker, firewall, agent_storage, agent_stack, agent_ops, runner)
 │   │   ├── terraform/            # apps-vm, tailscale, agent-vm, runner-vm, elastiflow, tailscale-gateway, stashpad-dev (CI-validated)
@@ -284,11 +284,11 @@ Conventions: project name `homelab-<dir>`; all join external network `homelab_fr
 
 `scripts/tests/*-fixture.sh` — regression guards (string/structure asserts and fake-`age` tests); `adguard-config-fixture.sh` renders the real AdGuard template and its `service_names` list must include every internal FQDN (including `hf-downloader` and `homepage`); `gatus-config-fixture.sh` also asserts Gatus `storage` is sqlite at `/data/data.db` and the exact line `      - gatus:/data` (`grep -Fx`, indentation-sensitive). The agent fixtures (`agent-backup`, `agent-healthcheck`, `agent-restore`, `agent-dnat-guard`, `agent-runner-scope`, `agent-vm-cloud-init`, `runner-vm-cloud-init`, `runner-privilege`, `runner-firewall`, `terraform-agent-runner-vm-lifecycle`) check the committed role/templates/scripts statically and never touch the VMs.
 
-### 3.7 Network & storage (manual, device/host-side)
+### 3.7 Network & storage (device/host-side)
 
 - `files/infrastructure/network/config.txt` + README: annotated copy of the NEC **IX2215** router config (zones, ACLs, DHCP, sFlow). Update **only after** the device is changed and `write memory`'d; compare by line set, not order. Not applied by any automation.
 - Host OS, NIC, pool layout and Proxmox storage: see the [pve1 recovery runbook](operations/proxmox-host-recovery.md) for values confirmed on 2026-10-12 and items still unconfirmed.
-- `files/infrastructure/storage/mover.sh`: runs on **pve1** (cron 05:00): rsync SSD cache (`/mnt/cache-sata`) → `/mnt/tank-gen2/data/shared`, verify, delete source, then ZFS snapshot (14 daily/8 weekly/12 monthly). `mover.logrotate`.
+- `files/infrastructure/storage/` holds `mover.sh`, `archive-snapshot.sh` and their logrotate configs. The pve1 `storage_jobs` role deploys them with `/etc/cron.d/homelab-storage`. Mover runs at 05:00 and moves settled files from `/mnt/cache-sata` to `/mnt/tank-gen2/data/shared` before snapshotting shared. Archive-snapshot runs at 04:30 for `tank-gen3/data/archive`.
 - Zones: VLAN 10 Server `192.168.10.0/24`, 20 Trusted, 30 IoT, 40 Guest (VLAN 11 and 63 abolished). Key hosts: router `.1`, pve1 `.11`, Apps VM `.101`, gateway `.102`, ElastiFlow `.103`, Hermes Agent VM `.104`, Hermes Runner VM `.105`, stashPadDev `.41`, DGX Sparks `.51`/`.52`. The Agent/Runner VMs are off-tailnet; operators reach them through the gateway subnet route.
 - IX2215 policy: Trusted may initiate to Server and IoT, with replies via dynamic filters; unsolicited reverse and Guest inter-zone traffic are blocked. Port 8 is the AP's tagged four-VLAN trunk; keep its untagged base interface out of bridge groups (the network README records an ARP failure when it shared Guest's bridge).
 
@@ -513,10 +513,12 @@ The pve1 `mergerfs_mount` role manages the `/mnt/shared` fstab row from `group_v
 Check mode compares the fstab fields and the running process arguments with the declaration.
 An fstab change triggers daemon-reload. The operator schedules any remount using the [Tiered Storage runbook](operations/tiered-storage.md#etcfstabmergerfsマウント).
 
+The pve1 `storage_jobs` role runs between `mergerfs_mount` and `nfs_exports`. It checks required commands and cron service status, validates installed logrotate configs in debug mode, and installs the cron.d file before removing only the exact legacy entries from root's crontab. Check mode reports those removals and rejects other references to either script. See the [storage jobs rollout](operations/tiered-storage.md#storage-jobsのansible反映手順).
+
 The pve1 `nfs_exports` role renders `/etc/exports` from `group_vars/pve.yml`, checks exact mounts, and
 reports effective `exportfs -s` drift in check mode. Apply reloads and verifies the export table when
 the file or active exports differ. See the [NFS export runbook](operations/nfs-export.md#ansible反映手順).
-Mover/archive-snapshot deployment and `zfs-import@` are follow-ups in #163.
+`zfs-import@` is the remaining follow-up in #163.
 
 2026-10-31 operator report: installation/re-apply (changed=0), both DGX secondary connections, manual reboot NFS/upsmon stop order,
 and 60s/150s dry-run outage tests verified; Discord reached during the outage. pve1 group_vars now select LB charge50/runtime300

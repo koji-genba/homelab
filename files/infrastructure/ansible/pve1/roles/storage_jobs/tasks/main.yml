@@ -1,0 +1,143 @@
+---
+- name: Find the installed storage job commands
+  ansible.builtin.command:
+    argv: [/bin/sh, -c, 'command -v "$1"', sh, "{{ item }}"]
+  loop: [rsync, flock, logrotate, crontab, zfs]
+  register: storage_jobs_commands
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Require the storage job commands
+  ansible.builtin.assert:
+    quiet: true
+    that: item.rc == 0
+    fail_msg: "Required command {{ item.item }} is unavailable on pve1."
+  loop: "{{ storage_jobs_commands.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Read whether cron is enabled and active
+  ansible.builtin.command:
+    argv: [systemctl, "is-{{ item }}", cron.service]
+  loop: [enabled, active]
+  register: storage_jobs_cron_status
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Require cron to be enabled and active
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - item.rc == 0
+      - item.stdout == item.item
+    fail_msg: >-
+      cron.service must be {{ item.item }}. systemctl returned {{ item.stdout | default('(no status)', true) }}.
+  loop: "{{ storage_jobs_cron_status.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Read root's crontab without stripping blank lines
+  ansible.builtin.command:
+    argv: [crontab, -l]
+    strip_empty_ends: false
+  environment:
+    LC_ALL: C
+  register: storage_jobs_root_crontab
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Require a successful crontab read or Debian's no-crontab response
+  ansible.builtin.assert:
+    quiet: true
+    that: >-
+      storage_jobs_root_crontab.rc == 0 or
+      (storage_jobs_root_crontab.rc == 1 and storage_jobs_root_crontab.stderr | trim == 'no crontab for root')
+    fail_msg: Cannot read root's crontab. Check crontab -l on pve1 before retrying.
+
+- name: Match only the exact legacy entries
+  ansible.builtin.set_fact:
+    storage_jobs_legacy_found: "{{ storage_jobs_root_lines | select('in', storage_jobs_legacy_lines) | list }}"
+    storage_jobs_has_unknown_entry: >-
+      {{ storage_jobs_root_lines | reject('in', storage_jobs_legacy_lines)
+         | select('search', storage_jobs_legacy_reference) | list | length > 0 }}
+  no_log: true
+
+- name: Require operator review of any other storage entry in root's crontab
+  ansible.builtin.assert:
+    quiet: true
+    that: not storage_jobs_has_unknown_entry
+    fail_msg: >-
+      Root's crontab has an unexpected reference to mover.sh or archive-snapshot.sh.
+      Review crontab -l on pve1 before retrying.
+
+# The repository retains the source and its history for both copies.
+- name: Install storage job scripts
+  ansible.builtin.copy:
+    src: "{{ storage_jobs_source_dir }}/{{ item.script_src }}"
+    dest: "{{ item.script_dest }}"
+    owner: root
+    group: root
+    mode: '0755'
+  loop: "{{ storage_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Install storage job logrotate configurations
+  ansible.builtin.copy:
+    src: "{{ storage_jobs_source_dir }}/{{ item.logrotate_src }}"
+    dest: "{{ item.logrotate_dest }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop: "{{ storage_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Find installed logrotate configurations
+  ansible.builtin.stat:
+    path: "{{ item.logrotate_dest }}"
+  loop: "{{ storage_jobs }}"
+  loop_control:
+    label: "{{ item.logrotate_dest }}"
+  register: storage_jobs_logrotate_files
+
+- name: Validate installed logrotate configurations without rotating logs
+  ansible.builtin.command:
+    argv: [logrotate, --debug, "{{ item.item.logrotate_dest }}"]
+  loop: "{{ storage_jobs_logrotate_files.results }}"
+  loop_control:
+    label: "{{ item.item.logrotate_dest }}"
+  when: not ansible_check_mode or item.stat.exists
+  check_mode: false
+  changed_when: false
+
+- name: Install the system schedule before removing legacy entries
+  ansible.builtin.template:
+    src: homelab-storage.j2
+    dest: /etc/cron.d/homelab-storage
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Report the exact lines check mode would remove from root's crontab
+  ansible.builtin.debug:
+    var: storage_jobs_legacy_found
+  when:
+    - ansible_check_mode
+    - storage_jobs_legacy_found | length > 0
+  changed_when: true
+
+- name: Replace root's crontab with only the exact legacy entries removed
+  ansible.builtin.command:
+    argv: [crontab, '-']
+    stdin: "{{ storage_jobs_root_lines | reject('in', storage_jobs_legacy_lines) | join('\n') }}"
+    stdin_add_newline: false
+  when:
+    - not ansible_check_mode
+    - storage_jobs_legacy_found | length > 0
+  changed_when: true
+  no_log: true

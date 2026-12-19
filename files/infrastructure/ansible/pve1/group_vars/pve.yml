@@ -61,6 +61,21 @@ mergerfs_mount:
   dump: 0
   pass: 0
 
+# #163: pve1 /etc/cron.d/homelab-storage. Schedules use host local time.
+storage_jobs:
+  - name: mover
+    script_src: mover.sh
+    script_dest: /usr/local/bin/mover.sh
+    logrotate_src: mover.logrotate
+    logrotate_dest: /etc/logrotate.d/mover.logrotate
+    schedule: '0 5 * * *'
+  - name: archive-snapshot
+    script_src: archive-snapshot.sh
+    script_dest: /usr/local/bin/archive-snapshot.sh
+    logrotate_src: archive-snapshot.logrotate
+    logrotate_dest: /etc/logrotate.d/archive-snapshot.logrotate
+    schedule: '30 4 * * *'
+
 # #163: pve1 /etc/exports. Preserve export, client and option order in the file.
 nfs_exports:
   - path: /mnt/tank-gen2/data/apps

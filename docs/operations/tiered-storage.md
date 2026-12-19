@@ -151,16 +151,28 @@ FUSEファイルシステムはカーネルがfsidを自動取得できないた
 2026-10-12にpve1の`exportfs -v`で、このclient範囲とfsidが契約どおりであることを確認した
 （[確認記録](nfs-export.md#実測された親export)）。
 
+## storage jobsのAnsible反映手順
+
+変更時はrepoの`files/infrastructure/storage/`にあるscript・logrotate設定や
+[group_vars/pve.yml](../../files/infrastructure/ansible/pve1/group_vars/pve.yml)の`storage_jobs`を編集し、
+PRでレビューする。反映するcommitのcheckoutで、管理端末からcheck/diff、反映、再確認の順に実行する。
+
+```sh
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags storage_jobs --check --diff'
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags storage_jobs'
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags storage_jobs --check --diff'
+```
+
+`/etc/cron.d/homelab-storage`でpve1のローカル時刻04:30にarchive-snapshot、05:00にmoverをrootで実行する。
+両ジョブとも移行前と同じcronの既定環境を使う。初回checkではrootのcrontabから削除予定の旧行を確認する。
+反映ではcron.dのファイルを配置してから完全一致する旧行だけを削除する。
+別表記の参照があれば処理が止まるので、`crontab -l`で調べる。再確認では`changed=0`を確認する。
+
 ## moverスクリプト
 
 repoの実体は[`files/infrastructure/storage/mover.sh`](../../files/infrastructure/storage/mover.sh)で、
-`/usr/local/bin/mover.sh`はpve1への手動配置先である。repoはこの配置・cronを自動適用しない。
+`/usr/local/bin/mover.sh`への配置、cron、logrotateはpve1 Ansibleの`storage_jobs` roleで管理する。
 `/mnt/shared`のfstab行はpve1向けAnsibleで管理する。autotrimとpool構成は個別の運用手順に従う。
-
-cron（毎朝5時）:
-```
-0 5 * * * /usr/local/bin/mover.sh
-```
 
 手動実行（書き込みが止まっている状態であれば任意タイミングでOK）:
 ```bash
@@ -212,10 +224,9 @@ moverは上表どおり1日1種類だが、archiveは日次を毎日取り、日
 自動削除は対象dataset直下の3種類の接頭辞と8桁日付に一致する名前のみ。
 2026-11-04にarchiveの`@to-gen3-1`・`@to-gen3-2`を削除し、初期記録は`@verified-20261031`だけを保持する。
 これは自動削除の対象外のままとし、保持の見直しは#185で扱う。
-配置・root cron（`30 4 * * * /usr/local/bin/archive-snapshot.sh`）・logrotateの手順は
-[tank-gen3運用](tank-gen3.md#archiveの自動snapshot)を参照する。repoからの自動適用はしない。
-ログは`/var/log/archive-snapshot.log`、logrotateは`files/infrastructure/storage/archive-snapshot.logrotate`を
-`/etc/logrotate.d/archive-snapshot.logrotate`へ手動配置する。
+配置・cron・logrotateは[storage jobsのAnsible反映手順](#storage-jobsのansible反映手順)に従う。
+ログは`/var/log/archive-snapshot.log`、logrotateの配置先は`/etc/logrotate.d/archive-snapshot.logrotate`。
+手動確認は[tank-gen3運用](tank-gen3.md#archiveの自動snapshot)を参照する。
 
 手動snapshot（大量書き込み前後など）はautoprune対象外なので個別にdestroyすること:
 ```bash
@@ -231,4 +242,4 @@ zfs destroy tank-gen2/data/shared@pre-migration-YYYYMMDD
 これは撤去時に削除したPVC directory 8件を戻せる最後のsnapshotで、現在は復旧に使えない。
 削除後に残すものの現存と全poolのhealthyを確認した。
 
-ログ: `/var/log/mover.log`（logrotate: `files/infrastructure/storage/mover.logrotate` を `/etc/logrotate.d/mover.logrotate` に配置）
+moverのログは`/var/log/mover.log`、logrotateの配置先は`/etc/logrotate.d/mover.logrotate`。
