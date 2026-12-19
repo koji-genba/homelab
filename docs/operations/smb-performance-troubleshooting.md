@@ -332,7 +332,8 @@ Apps VMの停止時間は約3分だった。
 
 保守はAppsのreconcile → Apps VMの停止 → pve1で`exportfs -u` → `umount` → fstabの変更 →
 `mount` → `exportfs -ra` → `qm set` → Apps VMの起動の順で実施した。
-以後の再exportは[NFS exportのAnsible反映手順](nfs-export.md#ansible反映手順)に従う。
+以後のfstab変更・再マウントは[Tiered Storageの反映手順](tiered-storage.md#etcfstabmergerfsマウント)、
+再exportは[NFS exportのAnsible反映手順](nfs-export.md#ansible反映手順)に従う。
 
 **mergerfsをマウントし直す際の注意**: 今回はApps VMを停止して`exportfs -u`した後も、
 `umount /mnt/shared`がbusyになった。`fuser`ではkernel mountだけが見え、ユーザー空間のプロセスは

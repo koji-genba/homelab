@@ -1,0 +1,37 @@
+---
+mergerfs_mount_branches: "{{ mergerfs_mount.branches | map(attribute='path') | join(':') }}"
+mergerfs_mount_source: >-
+  {{ mergerfs_mount.options | select('match', '^fsname=') | first | regex_replace('^fsname=', '') }}
+
+# Match the same active fstab rows for both duplicate detection and replacement.
+mergerfs_mount_fstab_pattern: '^[ \t]*[^\s#]\S*[ \t]+{{ mergerfs_mount.path | regex_escape }}(?=[ \t]|$)'
+mergerfs_mount_fstab_comment: '[ \t]+#.*$'
+mergerfs_mount_fstab_entries: >-
+  {{ (mergerfs_mount_fstab.content | b64decode).splitlines()
+     | select('match', mergerfs_mount_fstab_pattern) | list }}
+mergerfs_mount_fstab_fields: >-
+  {{ (mergerfs_mount_fstab_entries | first | default('')
+      | regex_replace(mergerfs_mount_fstab_comment, '')).split() }}
+mergerfs_mount_fstab_desired: >-
+  {{ [mergerfs_mount_branches, mergerfs_mount.path, mergerfs_mount.fstype,
+      mergerfs_mount.options | join(','), mergerfs_mount.dump | string, mergerfs_mount.pass | string] }}
+mergerfs_mount_fstab_matches: >-
+  {{ mergerfs_mount_fstab_fields[:3] == mergerfs_mount_fstab_desired[:3]
+     and (mergerfs_mount_fstab_fields[3] | default('')).split(',')
+         | unique(case_sensitive=true) | sort(case_sensitive=true)
+         == mergerfs_mount.options | unique(case_sensitive=true) | sort(case_sensitive=true)
+     and mergerfs_mount_fstab_fields[4] | default('0') | int(-1) == mergerfs_mount.dump
+     and mergerfs_mount_fstab_fields[5] | default('0') | int(-1) == mergerfs_mount.pass
+     and mergerfs_mount_fstab_fields | length <= 6 }}
+
+mergerfs_mount_runtime_ignored: '^(defaults|rw|dev|suid)$|^x-systemd\.'
+mergerfs_mount_runtime_desired:
+  branches: "{{ mergerfs_mount_branches }}"
+  options: >-
+    {{ mergerfs_mount.options | reject('match', mergerfs_mount_runtime_ignored)
+       | unique(case_sensitive=true) | sort(case_sensitive=true) }}
+mergerfs_mount_runtime_current:
+  branches: "{{ mergerfs_mount_process.branches }}"
+  options: >-
+    {{ mergerfs_mount_process.options | reject('match', mergerfs_mount_runtime_ignored)
+       | unique(case_sensitive=true) | sort(case_sensitive=true) }}

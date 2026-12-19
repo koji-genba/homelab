@@ -37,6 +37,30 @@ vm_backup_keep_last: 3
 vm_backup_compress: zstd
 vm_backup_mode: snapshot
 
+# #163: pve1 /etc/fstab. Keep the SSD branch first for category.create=ff.
+mergerfs_mount:
+  path: /mnt/shared
+  branches:
+    - path: /mnt/cache-sata
+      source: cache-pool
+      fstype: zfs
+    - path: /mnt/tank-gen2/data/shared
+      source: tank-gen2/data/shared
+      fstype: zfs
+  fstype: fuse.mergerfs
+  options:
+    - defaults
+    - cache.files=off
+    - dropcacheonclose=false
+    - category.create=ff
+    - inodecalc=path-hash
+    - func.getattr=newest
+    - fsname=mergerfs-shared
+    - noforget
+    - x-systemd.requires=zfs-mount.service
+  dump: 0
+  pass: 0
+
 # #163: pve1 /etc/exports. Preserve export, client and option order in the file.
 nfs_exports:
   - path: /mnt/tank-gen2/data/apps

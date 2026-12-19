@@ -74,23 +74,52 @@ mergerfsを通さない直接経路として維持。大事なデータのコピ
 
 ### /etc/fstab（mergerfsマウント）
 
-```
-/mnt/cache-sata:/mnt/tank-gen2/data/shared  /mnt/shared  fuse.mergerfs  defaults,cache.files=off,dropcacheonclose=false,category.create=ff,inodecalc=path-hash,func.getattr=newest,fsname=mergerfs-shared,noforget,x-systemd.requires=zfs-mount.service  0  0
-```
+`/mnt/shared`のfstab行の正本は[pve1 Ansible rootのgroup_vars/pve.yml](../../files/infrastructure/ansible/pve1/group_vars/pve.yml)の
+`mergerfs_mount`。branchの順序とoptionの変更は次の手順で反映する。
+
+1. `group_vars/pve.yml`を編集し、PRでbranch順序、mount source、optionをレビューする。
+   初回の管理移行ではレビュー済みの宣言を使う。
+2. 管理端末でcheck/diffを実行し、fstab行と稼働中のmergerfsプロセスの差分を確認する。
+
+   ```sh
+   make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags mergerfs --check --diff'
+   ```
+
+3. 承認後に反映する。fstab行に差分がある場合は、変更前のファイルを保存し、systemdをdaemon-reloadする。
+   稼働中の設定に差分があれば警告を表示する。
+
+   ```sh
+   make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags mergerfs'
+   ```
+
+4. 稼働中のbranchやoptionに差分がある場合は、保守時間帯に下記の手順で再マウントする。
+   完了後に手順2を再実行し、`changed=0`を確認する。
 
 `inodecalc=path-hash`: moverによってファイルがSSD→HDDに移動してもinode値が変わらない。NFS経由でstale handleが出るのを防ぐ。
 
 `noforget`: NFSのファイルハンドルの安定性のため、2026-10-29にpve1のfstabへ追加し、mergerfsをマウントし直して反映済み。
 mergerfsプロセスの引数に`noforget`があることと、markerを確認した。
 
-マウントし直す際はApps VMを停止し、pve1で`exportfs -u`の後に`exportfs -f`で
-カーネルのNFS exportキャッシュを破棄してから`systemctl stop mnt-shared.mount`する。
+#### 保守時間帯の再マウント
+
+再マウント中は`/mnt/shared`へのNFSアクセスとApps VMのSamba経由のSMBアクセスが中断する。
+`exportfs -f`はpve1全体のカーネルNFS exportキャッシュを破棄するため、他のNFS利用も考慮して時間帯を決める。
+
+1. Apps VMを停止する。pve1で`exportfs -u 192.168.10.101/32:/mnt/shared`を実行し、
+   `exportfs -f`でカーネルのNFS exportキャッシュを破棄する。
+2. pve1で次の順に実行する。各コマンドの成功を確認してから次へ進む。
+
+   ```sh
+   systemctl daemon-reload
+   systemctl stop mnt-shared.mount
+   systemctl start mnt-shared.mount
+   ```
+
+3. [NFS exportのAnsible反映手順](nfs-export.md#ansible反映手順)でcheck/diffと反映を行い、
+   再exportを確認してからApps VMを起動し、NFS mount・markerとSMBの復帰を確認する。
+
 2026-10-29の保守では、`exportfs -u`だけではキャッシュがマウントを参照し続け、
 ユーザー空間のプロセスが掴んでいなくても`umount`がbusyになった。
-fstabを変更した場合は`systemctl daemon-reload`の後、`systemctl start mnt-shared.mount`で戻す。
-再マウント後は[NFS exportのAnsible反映手順](nfs-export.md#ansible反映手順)でcheck/diffと反映を行い、
-再exportを確認してからApps VMを起動する。
-停止・export解除済みで単に再マウントする場合も、`systemctl restart mnt-shared.mount`などunitを通す。
 
 2026-10-31の停電試験では、10-29にSSHから手でmountし直したmergerfsがsession-398.scopeに残り、
 ホスト停止開始と同時の20:14:59にSIGTERMを受けた（運用者のログ確認）。再起動後は
@@ -126,7 +155,7 @@ FUSEファイルシステムはカーネルがfsidを自動取得できないた
 
 repoの実体は[`files/infrastructure/storage/mover.sh`](../../files/infrastructure/storage/mover.sh)で、
 `/usr/local/bin/mover.sh`はpve1への手動配置先である。repoはこの配置・cronを自動適用しない。
-pve1のfstab、autotrim、pool構成もApps VM向けAnsibleの適用対象ではない。
+`/mnt/shared`のfstab行はpve1向けAnsibleで管理する。autotrimとpool構成は個別の運用手順に従う。
 
 cron（毎朝5時）:
 ```
