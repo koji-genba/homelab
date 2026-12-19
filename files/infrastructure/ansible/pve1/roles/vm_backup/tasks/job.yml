@@ -1,0 +1,92 @@
+---
+# Listing works on a fresh host with no jobs.cfg and distinguishes absence from an API failure.
+- name: List Proxmox backup job definitions
+  ansible.builtin.command:
+    argv: [pvesh, get, /cluster/backup, --output-format, json]
+  register: vm_backup_job_list
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Select the managed backup job
+  ansible.builtin.set_fact:
+    vm_backup_job: >-
+      {{ vm_backup_job_list.stdout | from_json | selectattr('id', 'equalto', vm_backup_job_id)
+         | first | default({}) }}
+  no_log: true
+
+- name: Require the managed job to use Proxmox storage
+  ansible.builtin.assert:
+    that: not vm_backup_job.dumpdir | default('')
+    fail_msg: >-
+      Backup job {{ vm_backup_job_id }} has a dumpdir override.
+      Review the job in Proxmox before managing it with this role.
+
+# Current PVE returns prune-backups as an object. Also accept the property-string form.
+- name: Read comparable backup job options
+  ansible.builtin.set_fact:
+    vm_backup_job_current:
+      storage: "{{ vm_backup_job.storage | default('') }}"
+      node: "{{ vm_backup_job.node | default('') }}"
+      vmids: "{{ vm_backup_job.vmid | default('') | string | regex_findall('[0-9]+') | sort }}"
+      schedule: "{{ vm_backup_job.schedule | default('') }}"
+      retention: >-
+        {{ vm_backup_job_retention | dictsort | map('join', '=') | join(',')
+           if vm_backup_job_retention is mapping else vm_backup_job_retention }}
+      compress: "{{ vm_backup_job.compress | default('') }}"
+      mode: "{{ vm_backup_job.mode | default('') }}"
+      enabled: "{{ vm_backup_job.enabled | default(true) | bool }}"
+      remove: "{{ vm_backup_job.remove | default(true) | bool }}"
+      repeat_missed: "{{ vm_backup_job['repeat-missed'] | default(false) | bool }}"
+      all: "{{ vm_backup_job.all | default(false) | bool }}"
+      pool: "{{ vm_backup_job.pool | default('') }}"
+      exclude: "{{ vm_backup_job.exclude | default('') }}"
+  vars:
+    vm_backup_job_retention: "{{ vm_backup_job['prune-backups'] | default('') }}"
+
+- name: Define desired backup job options
+  ansible.builtin.set_fact:
+    vm_backup_job_desired:
+      storage: "{{ vm_backup_storage_id }}"
+      node: "{{ inventory_hostname }}"
+      vmids: "{{ vm_backup_vmids | map('string') | sort }}"
+      schedule: "{{ vm_backup_schedule }}"
+      retention: "keep-last={{ vm_backup_keep_last }}"
+      compress: "{{ vm_backup_compress }}"
+      mode: "{{ vm_backup_mode }}"
+      enabled: true
+      remove: true
+      repeat_missed: false
+      all: false
+      pool: ''
+      exclude: ''
+
+- name: Report planned backup job change
+  ansible.builtin.debug:
+    msg:
+      job: "{{ vm_backup_job_id }}"
+      before: "{{ vm_backup_job_current if vm_backup_job else {} }}"
+      after: "{{ vm_backup_job_desired }}"
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - vm_backup_job_current != vm_backup_job_desired
+
+# Supplying vmid on update also clears PVE's all/pool/exclude selectors.
+- name: Create or update the scheduled Proxmox backup job
+  ansible.builtin.command:
+    argv: >-
+      {{ (['pvesh', 'set', '/cluster/backup/' ~ vm_backup_job_id] if vm_backup_job
+          else ['pvesh', 'create', '/cluster/backup', '--id', vm_backup_job_id])
+         + ['--storage', vm_backup_job_desired.storage,
+            '--node', vm_backup_job_desired.node,
+            '--vmid', vm_backup_job_desired.vmids | join(','),
+            '--schedule', vm_backup_job_desired.schedule,
+            '--prune-backups', vm_backup_job_desired.retention,
+            '--compress', vm_backup_job_desired.compress,
+            '--mode', vm_backup_job_desired.mode,
+            '--enabled', '1', '--remove', '1', '--repeat-missed', '0'] }}
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - vm_backup_job_current != vm_backup_job_desired
