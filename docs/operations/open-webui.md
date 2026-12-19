@@ -49,7 +49,7 @@ browser
 
 ## 初回追加時の手順A: pve1（`192.168.10.11`、rootで実行）
 
-repoはNFS serverを変更しないので、他の作業より先に手動で行う。
+既存の`apps` exportを使う。Apps VMにmountを追加する前に、pve1でディレクトリとmarkerを作成する。
 
 ```sh
 install -d -o root -g root -m 0750 /mnt/tank-gen2/data/apps/open-webui

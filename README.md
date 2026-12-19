@@ -62,7 +62,7 @@ VLAN 10はServer、20はTrusted、30はIoT、40はGuestです。VLAN 11と63は�
 - [Apps VM復旧手順](docs/operations/apps-vm-recovery.md)
 - [Apps VMのtailnet参加](docs/operations/apps-vm-tailnet.md)
 - [アプリ更新・promotion・rollback](docs/operations/application-lifecycle.md)
-- [NFS export契約と手動反映メモ](docs/operations/nfs-export.md)
+- [NFS export契約とAnsible反映手順](docs/operations/nfs-export.md)
 - [DGX Sparkストレージ運用](docs/operations/dgx-storage.md)
 - [Open WebUI運用](docs/operations/open-webui.md)
 - [SearXNG / MCP運用](docs/operations/searxng.md)

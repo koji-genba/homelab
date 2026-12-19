@@ -183,14 +183,14 @@ file `0666` / directory `0777`とする。本体は再取得可能で、ai共有
 
 ### NFS export契約
 
-`/mnt/tank-gen3/data/ai`はDGX Spark 2台とApps VMが共有する単一exportで、client範囲は
-`192.168.10.0/24`のままとする（[ADR-0006](../adr/0006-ai-dataset-single-export.md)）。
+`/mnt/tank-gen3/data/ai`はDGX Spark 2台とApps VMが共有する単一export
+（[ADR-0006](../adr/0006-ai-dataset-single-export.md)）。2026-11-05にclientを3台の`/32`に絞り込んだ。
 
 既存4親exportのclientはApps VM `192.168.10.101/32`だけとし、基本optionは
-`rw,sync,no_subtree_check,no_root_squash`とする。詳細は[NFS export契約](../operations/nfs-export.md)を
-正とする。2026-10-12にpve1の`exportfs -v`で既存4 exportの`/32`、`ai`の`/24`、
+`rw,sync,no_subtree_check,no_root_squash`とする。2026-10-12にpve1の`exportfs -v`で既存4 exportの`/32`、当時の`ai`の`/24`、
 sharedのfsidが契約どおりであることを確認した（[確認記録](../operations/nfs-export.md#実測された親export)）。
-pve1の`/etc/exports`はrepo管理外であるため、変更時は`exportfs -v`で確認する。
+pve1の`/etc/exports`の正本は[pve1のgroup_vars/pve.yml](../../files/infrastructure/ansible/pve1/group_vars/pve.yml)。
+変更は[NFS exportのAnsible反映手順](../operations/nfs-export.md#ansible反映手順)に従う。
 段階的なexport切替の経緯は[移行記録](../archive/k8s-to-compose.md)を参照する。
 
 VM側はNFSv4、`hard,_netdev`を使用する。systemd mount unit、`RequiresMountsFor=`、

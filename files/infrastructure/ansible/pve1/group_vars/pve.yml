@@ -36,3 +36,64 @@ vm_backup_schedule: sun 01:00
 vm_backup_keep_last: 3
 vm_backup_compress: zstd
 vm_backup_mode: snapshot
+
+# #163: pve1 /etc/exports. Preserve export, client and option order in the file.
+nfs_exports:
+  - path: /mnt/tank-gen2/data/apps
+    source: tank-gen2/data/apps
+    fstype: zfs
+    clients:
+      - client: 192.168.10.101/32
+        options: rw,sync,no_subtree_check,no_root_squash
+  - path: /mnt/tank-gen3/data/archive
+    source: tank-gen3/data/archive
+    fstype: zfs
+    clients:
+      - client: 192.168.10.101/32
+        options: rw,sync,no_subtree_check,no_root_squash
+  - path: /mnt/tank-gen2/data/shared
+    source: tank-gen2/data/shared
+    fstype: zfs
+    clients:
+      - client: 192.168.10.101/32
+        options: rw,sync,no_subtree_check,no_root_squash,fsid=101
+  - path: /mnt/shared
+    source: mergerfs-shared
+    fstype: fuse.mergerfs
+    clients:
+      - client: 192.168.10.101/32
+        options: rw,async,no_subtree_check,no_root_squash,fsid=100
+  - path: /mnt/tank-gen3/data/ai
+    source: tank-gen3/data/ai
+    fstype: zfs
+    clients:
+      - client: 192.168.10.101/32
+        options: rw,sync,no_subtree_check,no_root_squash
+      - client: 192.168.10.51/32
+        options: rw,sync,no_subtree_check,no_root_squash
+      - client: 192.168.10.52/32
+        options: rw,sync,no_subtree_check,no_root_squash
+  - path: /mnt/tank-gen2/data/agent-backups
+    source: tank-gen2/data/agent-backups
+    fstype: zfs
+    clients:
+      - client: 192.168.10.104/32
+        options: rw,sync,no_subtree_check,sec=sys,secure,no_root_squash,no_all_squash
+  - path: /mnt/tank-gen1/data/scratch
+    source: tank-gen1/data/scratch
+    fstype: zfs
+    clients:
+      - client: 192.168.10.101/32
+        options: rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004
+      - client: 192.168.10.51/32
+        options: rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004
+      - client: 192.168.10.52/32
+        options: rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004
+  - path: /mnt/tank-gen1/data/hermes
+    source: tank-gen1/data/hermes
+    fstype: zfs
+    clients:
+      - client: 192.168.10.101/32
+        options: rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004
+      - client: 192.168.10.105/32
+        options: rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004

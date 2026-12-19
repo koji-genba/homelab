@@ -9,4 +9,6 @@
       tags: guest_startup
     - role: vm_backup
       tags: vm_backup
+    - role: nfs_exports
+      tags: nfs_exports
     - nut

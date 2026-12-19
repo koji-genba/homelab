@@ -1,0 +1,49 @@
+---
+- name: Read the source and filesystem type at each exact export mountpoint
+  ansible.builtin.command:
+    argv: [findmnt, --mountpoint, "{{ item.path }}", --noheadings, --raw, --output, 'SOURCE,FSTYPE']
+  loop: "{{ nfs_exports }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: nfs_exports_mounts
+  check_mode: false
+  changed_when: false
+  failed_when: nfs_exports_mounts.rc not in [0, 1]
+
+- name: Require the expected filesystem at every export mountpoint
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout.split() == [item.item.source, item.item.fstype]
+    fail_msg: >-
+      {{ item.item.path }} must be mounted from {{ item.item.source }} ({{ item.item.fstype }})
+      before managing /etc/exports. findmnt returned {{ item.stdout | default('(not mounted)', true) }}.
+  loop: "{{ nfs_exports_mounts.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+
+- name: Read the active NFS export table
+  ansible.builtin.command:
+    argv: [exportfs, -s]
+  register: nfs_exports_live
+  check_mode: false
+  changed_when: false
+
+- name: Report semantic drift in the active NFS export table
+  ansible.builtin.debug:
+    msg: "{{ nfs_exports_drift }}"
+  changed_when: nfs_exports_current != nfs_exports_desired
+  notify: Reload and verify NFS exports
+
+- name: Install the pve1 exports file
+  ansible.builtin.template:
+    src: exports.j2
+    dest: /etc/exports
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  notify: Reload and verify NFS exports
+
+- name: Verify exports before proceeding to other host configuration
+  ansible.builtin.meta: flush_handlers
