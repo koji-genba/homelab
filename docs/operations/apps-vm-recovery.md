@@ -23,26 +23,46 @@ archiveのファイル名は一覧に出たものへ置き換える。
 
 ```bash
 qmrestore /mnt/tank-gen2/data/vm-backups/dump/vzdump-qemu-101-YYYY_MM_DD-HH_MM_SS.vma.zst 901 --storage vmpool --unique --start 0
-qm set 901 --onboot 0 --delete net0
+qm set 901 --onboot 0 --delete net0,startup
 qm config 901
 ```
 
 `--unique`はMACを変えるための指定で、guest内の固定IPやTailscaleの状態は引き継がれる。
 起動前に`qm config 901`で全`net*`が外れていることを確認する。追加NICがあれば同様に外す。
-NICを外した状態でProxmox consoleを開き、`qm start 901`で起動する。GRUBの起動項目を`e`で開き、
-`linux`行に`fstab=no`を追記してCtrl+Xでその回だけ起動する。これで`/etc/fstab`のNFS mount待ちを省ける。
+NICが無ければNFS mountは失敗し、mount guardがアプリの起動を止めるため、本番と衝突しない。
+そのため`qm start 901`で通常どおり起動してよい（pve1へのsshだけで完結する）。
+guest agentが応答するまで1分半ほどかかる（2026-12-19の試験では80秒）。
+
+Proxmox consoleで操作できる場合は、GRUBの起動項目を`e`で開き、`linux`行に`fstab=no`を追記して
+Ctrl+Xで起動すると、`/etc/fstab`のNFS mount待ちを省ける（任意）。
 [systemd-fstab-generator](https://www.freedesktop.org/software/systemd/man/latest/systemd-fstab-generator.html#fstab=)
 
-起動後はguest agent経由でroot filesystem、Docker volumeのdirectory、NFS mountの有無を確認する。
+起動後はguest agent経由で確認する。`qm guest exec`は引数をそのまま実行し、shellを通さないため、
+pipeやquoteを含むコマンドは使わない。
 
 ```bash
+until qm agent 901 ping; do sleep 5; done
 qm guest exec 901 -- /usr/bin/findmnt --mountpoint /
 qm guest exec 901 -- /usr/bin/test -d /var/lib/docker/volumes
-qm guest exec 901 -- /usr/bin/findmnt -t nfs,nfs4
+qm guest exec 901 -- /usr/bin/findmnt -n -t nfs,nfs4 -o TARGET,SOURCE
+qm guest exec 901 -- /usr/sbin/ip -br link
+qm guest exec 901 -- /usr/bin/systemctl is-active homelab-apps.service
+qm guest exec 901 -- /usr/bin/docker ps --format '{{.Names}}'
 ```
 
-最初の2つのguest execは`exitcode: 0`、NFSの確認は出力なしで`exitcode: 1`を期待する。
+期待する結果:
+
+- root filesystemが`/dev/sda1`のext4、rwで出る
+- `/var/lib/docker/volumes`が存在する（`exitcode: 0`）
+- NFS mountの確認は`out-data`が空になる
+- `ip -br link`に物理NIC（`ens*`/`eth*`）が無い。`tailscale0`とDocker bridgeは出るが、外部へは出られない
+- `homelab-apps.service`が`inactive`、`docker ps`が0件
+
 結果を記録し、`qm shutdown 901`の後に`qm status 901`が`stopped`になることを確認する。
+試験用VMは残さず`qm destroy 901 --purge`で消し、`vmpool/vm-901-disk-0`が無いことを確認する。
+
+2026-12-19の初回試験（[#301](https://github.com/koji-genba/homelab/issues/301)）では、restoreに26秒かかり、
+上記の期待結果をすべて満たした。
 
 ### 本番VM 101へ戻す
 
