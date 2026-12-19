@@ -347,7 +347,9 @@ archiveのscript・logrotateと04:30のroot cronも[tank-gen3運用](tank-gen3.m
 
 ## NFS exportとmarker
 
-[NFS export契約](nfs-export.md)を正として、pve1のNFS server設定とexport tableを手動で復元する。
+[pve1 Ansible rootのgroup_vars/pve.yml](../../files/infrastructure/ansible/pve1/group_vars/pve.yml)の
+`nfs_exports`を正本とする。全export先をmountしてから[NFS exportのAnsible反映手順](nfs-export.md#ansible反映手順)に従って復元する。
+復旧に設定変更が必要なら、先に宣言を編集してPRでレビューする。
 既存4 exportはApps VMの`192.168.10.101/32`、DGXも使う`ai`はApps・両DGXの3つの`/32`へ2026-11-05に絞り込み済み。
 Runnerの2049例外を開ける前に絞り込み、hermesはApps・Runnerの2つの`/32`だけへexportする。
 2026-10-12の確認は移行前のexportに対する記録である。復旧時は現行契約のtank-gen3側pathを照合する。
@@ -744,7 +746,8 @@ VM初回構築・OS reboot・本番DR・Runner/NFSは実機未検証である。
 ## NUTとVM停止順の復元（未検証）
 
 ホストを作り直したら、USBのCPJ1200を接続し、管理端末からpve1専用Ansible rootを反映する。
-NUT、UPS停止に使うVM startup、pve-guestsのNFS順序を管理し、上記のmover・exports・mergerfs・zfs-import@は引き続き個別の復旧手順に従う。
+NUT、UPS停止に使うVM startup、pve-guestsのNFS順序、NFS exportを管理する。
+mover・mergerfs・zfs-import@は上記の個別の復旧手順に従う。
 シークレット・known_hostsの準備、check→apply、UPSの読み取りと停止・復電試験は
 [UPS / NUT運用](ups-nut.md)に従う。pve1へage鍵を配置しない。
 

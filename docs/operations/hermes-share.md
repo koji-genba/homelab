@@ -115,14 +115,10 @@ strict mode、サイズ・配送先制限で失敗し得るため、大きいフ
 
 ## 反映の順番と確認（2026-11-05実施済み）
 
-以下の順番で反映した。時刻はJST。確認手順と、今回確認した結果を区別して記す。
+以下の順番で反映した。時刻はJST。以後のexport変更は[Ansible反映手順](nfs-export.md#ansible反映手順)に従う。
 
-1. **pve1**: 既存 dataset/export/property と pool 状態を確認し、exports の控えを取る。
-   ai の `/24` entry を下の 3 client の行へ**置換**する。追加して `/24` を残さない。
-
-   ```exports
-   /mnt/tank-gen3/data/ai 192.168.10.101/32(rw,sync,no_subtree_check,no_root_squash) 192.168.10.51/32(rw,sync,no_subtree_check,no_root_squash) 192.168.10.52/32(rw,sync,no_subtree_check,no_root_squash)
-   ```
+1. **pve1**: 既存 dataset/export/property と pool 状態を確認する。
+   ai のclientは Apps と両 DGX の3つの`/32`とする。
 
    初回作成時だけ以下を実施する。既存 dataset がある場合は再作成せず差分を照合する。
 
@@ -146,11 +142,8 @@ strict mode、サイズ・配送先制限で失敗し得るため、大きいフ
    chmod 0644 /mnt/tank-gen1/data/hermes/.homelab-export /mnt/tank-gen1/data/hermes/README-DISPOSABLE.txt
    ```
 
-   `/etc/exports` に次の新 entry を一度だけ追加し、`exportfs -ra` を実行する。
-
-   ```exports
-   /mnt/tank-gen1/data/hermes 192.168.10.101/32(rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004) 192.168.10.105/32(rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004)
-   ```
+   ai と hermes の export は pve1 の `group_vars/pve.yml` に宣言済み。
+   mount 後に [Ansible反映手順](nfs-export.md#ansible反映手順)で check/diff と反映を行う。
 
    `exportfs -v` で ai の `/24` が消えたこと、新共有の 2 client と `secure`、他 export が不変であることを確認する。
    Apps と両 DGX の既存 ai mount の source・marker `ai`・読み書きが継続することを確認する。
@@ -221,7 +214,8 @@ Apps は reconcile pause と全 project の停止後、hermes bind・Samba share
 ## 撤去
 
 全 writer 停止 → Runner と Apps の client 宣言・mount を除去 → TCP 2049 例外と skill・関連設定を整理
-→ pve1 の hermes export のみ除去・`exportfs -ra` の順。ai の client 絞り込みは維持する。
+→ pve1 の `group_vars/pve.yml` から hermes の宣言のみを外し、[Ansible反映手順](nfs-export.md#ansible反映手順)で反映する順。
+ai の client 絞り込みは維持する。
 backup の `./share` 除外は残存するローカル受け渡しファイルを確認してから整理する。
 dataset/data の削除は別の明示判断で行い、この手順だけで削除しない。
 復旧時は中身を復元せず、dataset・権限・inbox/outbox・marker・README・export を作り直す。

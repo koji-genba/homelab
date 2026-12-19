@@ -1,7 +1,7 @@
 # pve1 Ansible root
 
-**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdumpの設定を管理する**。
-mover・exports・mergerfs・ZFS poolとdatasetは手動で管理する。
+**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、NFS exportを管理する**。
+mover・archive-snapshotの配置、mergerfsのfstab、ZFS poolとdataset・`zfs-import@`は個別の運用手順に従う。
 Apps / Agent / gateway / ElastiFlow の root とは独立し、reconcile からは実行しない。
 対象は `root@192.168.10.11`。sudo は使わず、追加パッケージは Debian の
 `nut-server` / `nut-client`（必須依存を含む）だけ。python3、curl、logger は既存のものを使う。
@@ -65,6 +65,12 @@ storageは`is_mountpoint`でmountがないときにofflineになる。jobはVM 1
 日曜01:00 JST、snapshot・zstd、直近3世代。check modeでは差がある設定の変更前後を表示する。
 `--tags vm_backup`でdataset作成後にstorageとjobの設定だけを扱える。datasetの手動作成と
 初回backup・復元の確認は[pve1運用手順](../../../../docs/operations/proxmox-host-recovery.md#apps-vmの週次vzdump)に従う。
+
+`nfs_exports` roleは[group_vars/pve.yml](group_vars/pve.yml)を正本として`/etc/exports`を管理する。
+既存の`findmnt`と`exportfs`を使う。check modeでも各pathのmount sourceとfstypeを照合し、
+ファイル差分と有効なexport（path・client・option）の差分を表示する。反映時は変更前のファイルを保存し、
+ファイル変更または有効なexportの差分があればreloadして再照合する。
+`--tags nfs_exports`に絞るとNUTの復号は走らない。変更・復旧は[NFS exportの反映手順](../../../../docs/operations/nfs-export.md#ansible反映手順)に従う。
 
 NUTのoffdelay/ondelayは `nut_offdelay`（既定60）/ `nut_ondelay`（既定-1）。
 長い停電後はUPS出力を手動復旧し、pve1もBIOSの自動起動無効を維持して電源ボタンで起動する。

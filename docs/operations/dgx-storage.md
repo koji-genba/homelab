@@ -17,7 +17,7 @@ ai の export を `192.168.10.0/24` から Apps `.101/32`・DGX `.51/32`・`.52/
 2026-11-05 10:21 JSTにこの手順で反映済み。事前に`/proc/fs/nfsd/clients`の相手が
 `.101`・`.104`・`.51`・`.52`だけであることを確認し、aiは3 clientの`/32`に置換した。
 `exportfs -v`と、Appsの`/srv/homelab/nfs/ai`・両DGXの`/mnt/ai`がnfs4のまま読めることを確認した。
-hermes 自体は DGX へ公開しない。以下の初回構築例も新しい client 契約で記載する。
+hermes 自体は DGX へ公開しない。以後のexport変更は[NFS exportのAnsible反映手順](nfs-export.md#ansible反映手順)に従う。
 
 ## aiとscratchの違い（2026-11-05反映済み）
 
@@ -61,13 +61,9 @@ automount先の`/mnt/ai`・`/mnt/scratch`では`findmnt -M`がautofsとnfs4の2�
 
 ## 手順A: pve1（`192.168.10.11`、rootで実行）
 
-この手順は初回作成用であり、dataset作成やexports追記をそのまま再実行しない。
-通常の更新・復旧確認では既存dataset/exportとの差分を確認する。変更前の状態を保存してから作成する。
+この手順は初回のdataset作成用である。通常の更新・復旧確認では既存dataset/exportとの差分を確認する。
 
 ```sh
-cp -a /etc/exports /etc/exports.bak.$(date +%F)
-exportfs -v > /root/exportfs-before-$(date +%F).txt
-
 zfs create -o recordsize=1M tank-gen3/data/ai
 mkdir -p /mnt/tank-gen3/data/ai/models /mnt/tank-gen3/data/ai/datasets
 chmod -R 0777 /mnt/tank-gen3/data/ai
@@ -76,14 +72,10 @@ chmod -R 0777 /mnt/tank-gen3/data/ai
 printf 'ai\n' > /mnt/tank-gen3/data/ai/.homelab-export
 chown 10002:10002 /mnt/tank-gen3/data/ai/.homelab-export
 chmod 0644 /mnt/tank-gen3/data/ai/.homelab-export
-
-cat >> /etc/exports <<'EOF'
-/mnt/tank-gen3/data/ai 192.168.10.101/32(rw,sync,no_subtree_check,no_root_squash) 192.168.10.51/32(rw,sync,no_subtree_check,no_root_squash) 192.168.10.52/32(rw,sync,no_subtree_check,no_root_squash)
-EOF
-
-exportfs -ra
-exportfs -v | grep -F /mnt/tank-gen3/data/ai
 ```
+
+`ai`のexportはpve1の`group_vars/pve.yml`に宣言済み。mount後に
+[Ansible反映手順](nfs-export.md#ansible反映手順)でcheck/diffと反映を行う。
 
 `fsid`は指定しない。明示が要るのはFUSEの`/mnt/shared`と、それとinode空間を共有する
 `tank-gen2/data/shared`だけである。
@@ -222,7 +214,7 @@ ai共有は既存どおりsnapshot対象外とする。それ以外の配下構�
 read速度は今回も未測定である。
 
 2026-11-04の補足: 上表の`/etc/exports.bak.2026-09-19`は削除済み。
-現在のexportは[NFS export契約](nfs-export.md)を正とする。
+現在のexportの正本は[pve1のgroup_vars/pve.yml](../../files/infrastructure/ansible/pve1/group_vars/pve.yml)。
 
 ## 切り戻し
 
@@ -259,8 +251,6 @@ writer停止、client側整理とunmount、最後にserver exportの順に進め
    `sudo umount /srv/homelab/nfs/ai`を行い、未mountであることを確認する。
    DGX側もfstabの該当行を削除し、アクセスするwriterが無いことを確認した上で稼働中のautomount/mountを
    停止・unmountする。`systemctl daemon-reload`だけでは稼働中mountは外れない。
-5. 全clientが外れた後、pve1の`/etc/exports`から`ai`のentryだけを外し、`exportfs -ra`と
-   `exportfs -v`で確認する。過去backupを参照する場合は、先にその後の変更との差分を確認する。
-   過去のbackupには後日のexport変更が含まれないため、丸ごと戻さず現在の契約と照合する。
-   2026-09-19のbackupは2026-11-04に削除済み。
+5. 全clientが外れた後、pve1の`group_vars/pve.yml`から`ai`の宣言だけを外す。
+   PRとcheck/diffで差分を確認してから反映する。[Ansible反映手順](nfs-export.md#ansible反映手順)を参照。
 6. 共通手順に従い、残るmount/projectを確認して、この作業で作成したpauseの解除とtimer再開を行う。

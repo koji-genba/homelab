@@ -1,0 +1,6 @@
+---
+nfs_exports_desired: "{{ nfs_exports | nfs_exports_desired_set }}"
+nfs_exports_current: "{{ nfs_exports_live.stdout_lines | nfs_exports_live_set }}"
+nfs_exports_drift:
+  only_live: "{{ nfs_exports_current | difference(nfs_exports_desired) | sort }}"
+  only_desired: "{{ nfs_exports_desired | difference(nfs_exports_current) | sort }}"

@@ -333,7 +333,8 @@ Agent VMの `/mnt/agent-backups` へのnfs4 mountとbackupは2026-10-18に確認
 同日の再適用でexport rootが`0750`へ変わったが、運用者がAgent VMのrootから
 `chmod 0700 /mnt/agent-backups`を実行し、`no_root_squash`経由で`root:root 0700`へ復旧済み。
 6回目のAnsible適用はagent-vm / runner-vmともchanged=0、export root 0700を維持し、健康確認all checks passed（[NFS export契約](nfs-export.md#agentバックアップ用export2026-10-18作成)）。
-本リポジトリは NFS server 設定を変更しない。
+復旧時は dataset と marker を準備し、export は pve1 の `group_vars/pve.yml` を正本として
+[Ansible反映手順](nfs-export.md#ansible反映手順)に従う。
 
 ## 8. セキュリティ
 
