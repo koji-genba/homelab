@@ -11,6 +11,8 @@
       tags: vm_backup
     - role: mergerfs_mount
       tags: mergerfs
+    - role: storage_jobs
+      tags: storage_jobs
     - role: nfs_exports
       tags: nfs_exports
     - nut

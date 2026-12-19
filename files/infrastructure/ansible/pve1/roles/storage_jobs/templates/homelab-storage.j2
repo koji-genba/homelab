@@ -1,0 +1,5 @@
+# Managed by the pve1 Ansible root (storage_jobs).
+# Keep cron's default environment used by the former root crontab jobs.
+{% for job in storage_jobs %}
+{{ job.schedule }} root {{ job.script_dest }}
+{% endfor %}

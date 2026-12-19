@@ -166,7 +166,7 @@ DGX 2台とApps VMからも参照されていないことを確認した。
 ## archiveの自動snapshot
 
 archiveは通常も`readonly=off`とし、Sambaから書き込み可能にする。
-誤削除・誤上書き・ランサムウェアに備え、pve1のroot cronから毎日04:30（ホストのローカル時刻）に
+誤削除・誤上書き・ランサムウェアに備え、pve1の`/etc/cron.d/homelab-storage`から毎日04:30（ホストのローカル時刻）にrootで
 [`archive-snapshot.sh`](../../files/infrastructure/storage/archive-snapshot.sh)を実行する。
 変更のない日も`@daily-YYYYMMDD`を取得し、14世代を保持する。
 毎月1日は`@monthly-YYYYMMDD`（12世代）、月初以外の月曜は`@weekly-YYYYMMDD`（8世代）も取得する。
@@ -179,22 +179,10 @@ archiveは通常も`readonly=off`とし、Sambaから書き込み可能にする
 `@verified-20261031`やその他の手動snapshot、子datasetは削除対象外。
 新しいsnapshotの取得に失敗した場合は削除しない。同じpool上の世代保持であり、別媒体backupの代わりではない。
 
-repoのscript・logrotateは手動でpve1へ配置する（Apps向けAnsibleの対象外）。
-既存ファイルとroot crontabは編集前に時刻入りbackupを取る。
 2026-11-04に、2026-10-31のarchive snapshot導入時のroot crontabのbackupを削除した。
-以下はrepoを置いたpve1上での配置例。作業端末からはscpで転送してからinstallする。
-
-```sh
-install -o root -g root -m 0755 files/infrastructure/storage/archive-snapshot.sh /usr/local/bin/archive-snapshot.sh
-install -o root -g root -m 0644 files/infrastructure/storage/archive-snapshot.logrotate /etc/logrotate.d/archive-snapshot.logrotate
-```
-
-rootの`crontab -e`で既存行を維持して次の1行を追加する。同じ行が既存なら重複させない。
-mover（05:00）とは開始時刻をずらし、ログはmoverと同じくscript内部で出力する。
-
-```cron
-30 4 * * * /usr/local/bin/archive-snapshot.sh
-```
+script・logrotate・cronの配置はpve1 Ansibleの`storage_jobs` roleで管理する。
+変更時はrepoを編集してPRでレビューし、[storage jobsのAnsible反映手順](tiered-storage.md#storage-jobsのansible反映手順)
+に従ってcheck/diffと反映を行う。mover（05:00）とは開始時刻をずらし、ログはscript内部で出力する。
 
 手動確認は`/usr/local/bin/archive-snapshot.sh`を1回実行し、当日の日次と該当する週次・月次を
 `zfs list -t snapshot -s creation tank-gen3/data/archive`で確認する。

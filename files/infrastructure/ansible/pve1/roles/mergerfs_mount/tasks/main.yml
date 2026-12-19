@@ -10,6 +10,7 @@
 
 - name: Require mergerfs to be installed
   ansible.builtin.assert:
+    quiet: true
     that:
       - mergerfs_mount_package.rc == 0
       - mergerfs_mount_package.stdout == 'installed'
@@ -29,6 +30,7 @@
 
 - name: Require the expected ZFS branch filesystems
   ansible.builtin.assert:
+    quiet: true
     that:
       - item.rc == 0
       - item.stdout.split() == [item.item.source, item.item.fstype]
@@ -49,6 +51,7 @@
 
 - name: Require the expected mergerfs union or an unmounted recovery target
   ansible.builtin.assert:
+    quiet: true
     that:
       - >-
         (mergerfs_mount_union.rc == 0
@@ -66,6 +69,7 @@
 
 - name: Require at most one fstab entry for the union mountpoint
   ansible.builtin.assert:
+    quiet: true
     that: mergerfs_mount_fstab_entries | length <= 1
     fail_msg: >-
       Found {{ mergerfs_mount_fstab_entries | length }} entries for {{ mergerfs_mount.path }} in /etc/fstab.

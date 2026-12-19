@@ -13,7 +13,7 @@ Apps VMだけを作り直す場合は[Apps VM復旧手順](apps-vm-recovery.md)�
 
 1. 復旧情報とデータを確保し、ホストOS / Proxmoxを導入する。
 2. ホストの管理ネットワークを戻す。
-3. ZFS pool、cache-pool、mergerfs、moverを戻す。
+3. ZFS pool、cache-pool、mergerfs、mover・archive-snapshotを戻す。
 4. NFS exportとmarkerを揃える。
 5. Proxmox datastore、backup storage、snippetの置き場所、templateを用意する。
 6. Proxmox API権限と管理端末の入力を用意する。
@@ -336,22 +336,16 @@ PR #172のpve1 Ansible drop-in（After=nfs-server.service）は2026-10-31 20:49�
 tank-gen3の作成条件、smartd設定、四半期scrub、archiveの書き込み可と自動snapshotは
 [tank-gen3運用](tank-gen3.md)に従って復元する。新規poolの再起動後のimport・mountは未検証として別途記録する。
 
-### mover、cron、logrotate
+### mover・archive-snapshotの復元
 
 2026-10-12に`/usr/local/bin/mover.sh`とrepoの`files/infrastructure/storage/mover.sh`のsha256が一致したことを確認した。
 logrotateの配置先は`/etc/logrotate.d/mover.logrotate`だった。
-repoからpve1へ手動で配置する。Apps VM用Ansibleはこの配置を行わない。
-以下はpve1にrepoの対象ファイルを用意し、そのrootから実行する配置例である。
 
-```bash
-install -m 0755 files/infrastructure/storage/mover.sh /usr/local/bin/mover.sh
-install -m 0644 files/infrastructure/storage/mover.logrotate /etc/logrotate.d/mover.logrotate
-```
-
-rootのcronへ[毎朝5時の設定](tiered-storage.md#moverスクリプト)を戻す。
-archiveのscript・logrotateと04:30のroot cronも[tank-gen3運用](tank-gen3.md#archiveの自動snapshot)に従って戻す。
-配置後にrepoのscriptと`/usr/local/bin/mover.sh`を照合し、両mountと所有者を確認してからcronを有効にする。
-移動・snapshot・logの仕組みと確認方法は同文書を参照する。
+対象datasetのmountと所有者、必要なコマンド（`rsync`、`flock`、`logrotate`、`crontab`、`zfs`）、
+`cron.service`の有効・稼働状態を確認してから、[storage jobsのAnsible反映手順](tiered-storage.md#storage-jobsのansible反映手順)に従う。
+設定変更が必要ならrepoを編集してPRでレビューし、管理端末で`--tags storage_jobs --check --diff`を確認してから反映する。
+両scriptとlogrotate設定は`storage_jobs` roleが配置する。`/etc/cron.d/homelab-storage`で
+archive-snapshotを04:30、moverを05:00に実行する。archiveの確認は[tank-gen3運用](tank-gen3.md#archiveの自動snapshot)を参照する。
 
 ## NFS exportとmarker
 
@@ -696,7 +690,7 @@ systemctl show pve-guests.service -p After
 - exportのpath / client / optionと全markerの内容が[NFS契約](nfs-export.md#マーカー契約)と一致すること。
   例えば`cat /mnt/tank-gen2/data/shared/.homelab-export-shared`で`shared`、
   `cat /mnt/tank-gen2/data/shared/.homelab-export-shared-hdd`で`shared-hdd`を確認し、残りも契約表と照合する。
-- moverの配置・cron・logrotateを確認する。手動moverの確認は書き込み停止中に
+- mover・archive-snapshotの配置・cron・logrotateを確認する。手動moverの確認は書き込み停止中に
   [既存の確認方法](tiered-storage.md#moverスクリプト)で行う。
 - datastoreがactiveで、`local`に`snippets` / `import`、`vmpool`に`images`があり、
   cloneを使う場合はtemplate 9000が存在すること。
@@ -722,7 +716,7 @@ KeePassXCや運用記録に保存して復旧時の照合元にする。
 | dataset mountpoint、Phase 5直前snapshotの現存 | `zfs list -d 2`、`zfs list -t snapshot` |
 | NIC名`nic0`、bridge / VLAN 10設定 | `cat /etc/network/interfaces` |
 | mergerfs / NFS package、fstab、union mount | `dpkg-query -W mergerfs nfs-kernel-server`、`findmnt -M /mnt/shared -o SOURCE,FSTYPE,OPTIONS`。管理端末から`make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags mergerfs --check --diff'`でfstab行と稼働中の引数を宣言と照合 |
-| moverのrepoとの一致、root cron、logrotate配置先 | `sha256sum /usr/local/bin/mover.sh`（repoと比較）、`crontab -l`、`ls -l /etc/logrotate.d/mover.logrotate` |
+| 移行前のmoverのrepoとの一致、root crontab、logrotate配置先 | 2026-10-12の確認は[復元手順](#moverarchive-snapshotの復元)を参照。現在の確認方法は次の表を参照 |
 | APT suite・component・有効/無効の状態 | `cat /etc/apt/sources.list /etc/apt/sources.list.d/*.sources` |
 | storage.cfgのcontent、storageのactive状態、VM一覧 | `cat /etc/pve/storage.cfg`、`pvesm status`、`qm list` |
 | backup jobなし、VM backupなし | `/etc/pve/jobs.cfg`、`/etc/pve/vzdump.cron`、`pvesm list <storage> --content backup`、`/var/lib/vz/dump`、`storage.cfg`（[確認結果](apps-vm-recovery.md#vm内named-volumeの復旧範囲)） |
@@ -739,6 +733,7 @@ KeePassXCや運用記録に保存して復旧時の照合元にする。
 | インストーラの選択肢、DNS、Email | 保存したインストール・復旧記録 |
 | APTの各stanzaとファイル名の対応、署名設定 | `cat /etc/apt/sources.list.d/*.sources` |
 | `/etc/exports`のファイルそのもの、marker | `cat /etc/exports /etc/exports.d/*`、[marker契約](nfs-export.md#マーカー契約)との照合 |
+| mover・archive-snapshotのscript、logrotate、cron移行 | 管理端末で`make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags storage_jobs --check --diff'`が`changed=0`。pve1で`cat /etc/cron.d/homelab-storage`の04:30・05:00の行と、rootの`crontab -l`に旧行がないことを確認 |
 | template 9000の詳細設定 | `qm config 9000` |
 
 exportは再構築時にmarkerとともに再照合する。
@@ -754,8 +749,8 @@ VM初回構築・OS reboot・本番DR・Runner/NFSは実機未検証である。
 ## NUTとVM停止順の復元（未検証）
 
 ホストを作り直したら、USBのCPJ1200を接続し、管理端末からpve1専用Ansible rootを反映する。
-NUT、UPS停止に使うVM startup、pve-guestsのNFS順序、mergerfsのfstab行、NFS exportを管理する。
-mergerfsの初回起動、mover、`zfs-import@`は上記の復旧手順に従う。
+NUT、UPS停止に使うVM startup、pve-guestsのNFS順序、mergerfsのfstab行、mover・archive-snapshot、NFS exportを管理する。
+mergerfsの初回起動と`zfs-import@`は上記の復旧手順に従う。
 シークレット・known_hostsの準備、check→apply、UPSの読み取りと停止・復電試験は
 [UPS / NUT運用](ups-nut.md)に従う。pve1へage鍵を配置しない。
 

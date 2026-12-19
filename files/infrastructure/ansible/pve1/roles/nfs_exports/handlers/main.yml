@@ -17,6 +17,7 @@
 
 - name: Require the active NFS export table to match the declaration
   ansible.builtin.assert:
+    quiet: true
     that: nfs_exports_current == nfs_exports_desired
     fail_msg: "NFS exports differ after reload: {{ nfs_exports_drift }}"
   when: not ansible_check_mode

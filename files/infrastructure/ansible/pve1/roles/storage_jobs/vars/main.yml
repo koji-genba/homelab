@@ -1,0 +1,9 @@
+---
+storage_jobs_source_dir: "{{ playbook_dir }}/../../storage"
+
+# These are the exact legacy lines, independent of future schedule edits.
+storage_jobs_legacy_lines:
+  - '0 5 * * * /usr/local/bin/mover.sh'
+  - '30 4 * * * /usr/local/bin/archive-snapshot.sh'
+storage_jobs_legacy_reference: '(mover|archive-snapshot)\.sh'
+storage_jobs_root_lines: "{{ storage_jobs_root_crontab.stdout.split('\n') }}"
