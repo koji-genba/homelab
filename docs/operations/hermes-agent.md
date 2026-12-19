@@ -108,15 +108,19 @@ embeddingの事前取得はdownload-onlyで1 GiBに制限し、TEI起動前に�
 
 | サービス | メモリ上限 | 根拠 |
 | --- | --- | --- |
-| embedding | 8 GiB | WS16 cpu-1.9.4: swapなし・4 CPU・threads4のwarm-up/全負荷peak 5.383 GiB、余裕2.617 GiB。WS13の旧版は4 GiBで起動OOM |
-| reranker | 4 GiB | WS16 cpu-1.9.4: swapなし・6 CPUのwarm-up/全負荷peak 2.789 GiB、余裕1.211 GiB。旧版WS13cは3 GiB上限に張り付いた |
+| embedding | 8 GiB | 2026-12-19 cpu-1.10.1本番: warm-up/負荷後peak 5.405 GiB、余裕2.595 GiB（WS16 cpu-1.9.4は5.383 GiB）。WS13の旧版は4 GiBで起動OOM |
+| reranker | 4 GiB | 2026-12-19 cpu-1.10.1本番: warm-up/負荷後peak 3.190 GiB（ほぼanon）、余裕0.810 GiB（WS16 cpu-1.9.4は2.789 GiB）。旧版WS13cは3 GiB上限に張り付いた |
 | memory-db | 2 GiB | WS7a/WS7c statsの最大254.7 / 175.1 MiB（旧上限の12.44% / 8.55%）のため据え置き |
 | hindsight | 1 GiB | 同339.6 / 431.1 MiB（33.16% / 42.10%）のため据え置き |
 | hermes | 1.5 GiB | 同473.4 / 392.6 MiB（30.82% / 25.56%）のため据え置き |
 | cdp-tunnel | 128 MiB | メモリ計測記録が見つからないため据え置き |
 
 WS16のメモリはcgroup `memory.peak`（page cacheを含む）をhealth初回成功後と負荷後に取得した値。
-両サービスともcpu-1.10.1のデプロイ後に再計測する（未実施）。
+2026-12-19のcpu-1.10.1反映後も同じ方法で本番を測った。起動直後のpeakはembedding 5.405 GiB / reranker 3.177 GiB、
+下記の負荷後も5.405 / 3.190 GiBで、`memory.events`のoom・oom_killは0、再起動0、TEIログにpanic・errorは無かった。
+rerankerのanonは起動直後から約3.16 GiBで、WS16の2.789 GiBより約0.4 GiB多い。ただし反映前のcpu-1.9.4も2週間稼働後のanonは3.21 GiBで、
+peakは上限4 GiBに達し`memory.events max`は2150回だった（oom_killは0）。WS16の値は起動直後の測定で、長期稼働の値ではなかった。
+上限は据え置くが、rerankerの余裕は約0.8 GiBしかない。上限に張り付いた状態が続くなら4.5 GiBへの引き上げを検討する。
 embeddingのthreads未設定→4は、同じWS13b入力でquery p50 0.198→0.106秒、32-fact retain p50 8.812→6.109秒となった。
 最終C=128では単発query p50/p95 0.100/0.147秒、32-fact retain 6.163/6.533秒。
 3分間、32件retainを2本並行しながら独立queryを0.5秒おきに送り、retain25回/query358回は全200、
@@ -373,6 +377,21 @@ memory.eventsのmax/oom/oom_killも0だった。4g上限まで約1.24 GiBの余�
 | ORT rerank HIGH 30候補 | 2.60 / 3.66 |
 | embedding 1 query | 0.08 / 0.17 |
 | Hindsight recall（小規模の本番bank、5 results） | 約0.43 / 未計測 |
+
+2026-12-19、cpu-1.10.1の反映後に同じfixtureで直列測定した（warm-up 8回は破棄、各60回）。入力はWS13b・WS16と異なるため、
+32入力以降の行は参考値とする。
+
+| 本番の処理（cpu-1.10.1） | p50 / p95秒 |
+| --- | ---: |
+| ORT rerank MID 20候補 | 1.68 / 2.35 |
+| ORT rerank HIGH 30候補 | 2.58 / 3.53 |
+| embedding 1 query | 0.075 / 0.156 |
+| embedding 32入力（fixtureの候補文、20回） | 6.60 / 7.99 |
+| embedding 32入力を2本並行＋0.5秒ごとのquery（60秒、全200） | batch 13.68 / 16.33、query 13.18 / 15.68 |
+| embedding 長文32入力（2048 token切り詰め、5回） | 83.8 / 85.1 |
+
+1.9.4との差は誤差の範囲で、HIGH 30候補のp95は依然3秒目標を超える。長文32入力はHindsightの通常retainより重い極端な条件で、
+1回80秒台かかる。
 
 手元9800X3Dの参照値は20候補1.13/1.52秒、30候補1.66/2.26秒。MIDは3秒目標を満たすがHIGHのp95は超過する。
 reranker CPU増加（`TEI合計 <= vCPU-2`に従いVMのvCPU増加も必要）またはHIGH 25候補が選択肢で、変更は未決。会話全体・並行負荷の保証ではない。
@@ -896,6 +915,7 @@ secret bundleの復号確認は別枠で`make secrets-decrypt-check-agent`（ide
 | 2026-11-23 19:29 JST | 運用者 | main `2da2b35`から`make ansible-apply-agent`（#247 retain抽出の主語・時制） | agent-vm changed=4、runner-vm changed=0、failed=0。試験用bankでの再試験で、第三者の意見と予定が正しく抽出されることを確認 |
 | 2026-11-23 20:29〜11-24 12:21 JST | 運用者 | `compose.env`の`HINDSIGHT_LLM_MAX_CONCURRENT`を一時的に3としてHindsightだけを再作成し、bank `personal`へ会話exportの全345件を投入 | retainは24,009秒、rc=0で失敗0件、統合処理は12:21に完了。詳細は[バックアップ文書の本番投入の記録](hermes-agent-backup.md#本番投入の記録2026-11-2324-jst) |
 | 2026-11-24 12:54 JST | 運用者 | main `2da2b35`から`make ansible-apply-agent`（並列度を1へ戻す） | agent-vm changed=2（`compose.env`、Hindsight再作成）、runner-vm changed=0、failed=0。実機のretain / consolidation / LLMの並列度が1であることを確認、健康確認all checks passed。staging用のJSONLと`compose.env.pre-trial`は削除 |
+| 2026-12-19 JST | 運用者（Claude Code が実行） | 非同期タスクが全件completedであることを確認後、main `1144a2f`から`make ansible-apply-agent`（#289/#290 TEI cpu-1.10.1、reranker `928fa3bf…`） | agent-vm changed=3（Compose定義、`compose.env`、stack再起動でembedding・rerankerのみ再作成）、runner-vm changed=0、failed=0。健康確認all checks passed。続けて同じmainから再度実行し、agent-vm・runner-vm ともchanged=0。メモリと待ち時間は「サービスの資源上限」「ORT rerankerのbuild・一致検査」節を参照 |
 | 2026-11-24 23:54 JST | 運用者 | main `ca209c3`から`make ansible-apply-agent`（#250 dshをomp 19.1.0へ置き換え、思考レベルの既定をhigh） | agent-vm changed=5（`runner-omp`の配布、`runner-dsh`の削除、Hermes/CDP tunnel再作成）、runner-vm changed=10（npm ci、`/usr/local/bin/omp`、`~/.omp/agent/`の設定、`/usr/local/bin/dsh`と`cordis.patch.yml`の削除）、failed=0。`hermes-runner`の`bash -c`・`bash -lc`で`omp/19.1.0`、`defaultThinkingLevel`が`high`、DGXの`glm-5.3-flash`が`low,medium,high,max`を持つことを確認。短い質問への応答は4秒・rc=0で、JSON出力は`stopReason: stop`。Hermesから`runner-omp`で起動できることを運用者が確認。`~/.dsh`の旧セッションは残置。再applyのchanged=0と`agent-job`での再開は未確認 |
 
 ## ファイルの受け渡し（issue #194、2026-11-05反映済み）
