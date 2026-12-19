@@ -74,8 +74,8 @@ Hermesは一度きりの案内を出すと`config.yaml`の`onboarding.seen`へ�
 2026-10-17のユーザー決定（WS14）でAgent VMを**12 vCPU / 24 GiB**とする。swapはない前提で設計する。
 Agent stackの各サービスは`mem_limit`を持ち、rerankerは`TEI_RERANKER_CPUS=6`、embeddingは`TEI_EMBEDDING_CPUS=4`とする。
 embeddingのCandleプールは`RAYON/OMP/MKL=4`、rerankerの周辺プールは6、tokenization workersは6とする。
-rerankerのORT intra-op threadsはTEIが`num_cpus::get()`で決める。固定版のnum_cpus 1.17.0はcgroup v1/v2 quotaを読み、
-`cpus: 6`で6 threadsになる（OMP等のenvがORTを制御するわけではない）。rerankerは`memswap_limit: 4g`でswapを禁止する。
+rerankerのORT intra-op threadsはTEIが`num_cpus::get()`で決める。cpu-1.10.1でもnum_cpus 1.17.0がcgroup v1/v2 quotaを読み、
+`cpus: 6`で6 threadsになる。ORT用のthread数の設定項目はない。rerankerは`memswap_limit: 4g`でswapを禁止する。
 `max-batch-tokens`はembedding 4096 / reranker 2048を維持する。現行batch上限はembedding Candle 4 / reranker ORT 8。旧Candleでは、
 `--max-batch-requests 1`もrouterに4で上書きされていたため削除した（WS16）。
 検索queryのembeddingはrerankに先行するが、背景retainのembeddingは併走し得るため、両TEIの上限合計を
@@ -84,9 +84,11 @@ rerankerのORT intra-op threadsはTEIが`num_cpus::get()`で決める。固定�
 WS7cのF3再生はreranker 4 CPUで約6.23秒、6 CPUで約5.07秒だった。
 新配分は2026-10-18に本番適用済み。直列の単体測定は下記、会話p95・同時稼働時の応答性は未計測。
 
-WS16では両TEIを**cpu-1.9.4**のindex digest `2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d`に更新する。
-旧cpu-1.8.3の内部QueueCommandキューが満杯になるpanic（WS13c、上流#726の対策は1.9.0以降）が理由で、速度改善を目的としない。
-1.9系は入力ごとにpermitを即時取得するため、従来C=16では単一の20/30候補rerankさえ429になる。
+2026-12-19の更新で、embeddingとrerankerのbuild元を**cpu-1.10.1**のindex digest
+`65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f`に揃える。
+Composeのrerankerはcpu-1.9.4ベースの公開済みdigestを使い、新imageの検証・公開後に別PRで切り替える。
+WS13cで発生したQueueCommandキュー満杯時のpanicへの対策（上流#726）はcpu-1.10.1にも入っている。
+入力ごとにpermitを即時取得するため、従来C=16では単一の20/30候補rerankでも429になる。
 embeddingの`--max-concurrent-requests`は**128**（2同時×32入力+64）、rerankerは**64**（1同時×最大32入力+32）とする。
 Hindsightは1 API worker、embedding batch=32・同時数=2（既定8から制限）を明示する。retainのCoalescingEmbedderは4枠だが、
 query・他のretain・consolidationとproviderの共通2枠を共有するため、4×2で計算しない。
@@ -114,6 +116,7 @@ embeddingの事前取得はdownload-onlyで1 GiBに制限し、TEI起動前に�
 | cdp-tunnel | 128 MiB | メモリ計測記録が見つからないため据え置き |
 
 WS16のメモリはcgroup `memory.peak`（page cacheを含む）をhealth初回成功後と負荷後に取得した値。
+両サービスともcpu-1.10.1のデプロイ後に再計測する（未実施）。
 embeddingのthreads未設定→4は、同じWS13b入力でquery p50 0.198→0.106秒、32-fact retain p50 8.812→6.109秒となった。
 最終C=128では単発query p50/p95 0.100/0.147秒、32-fact retain 6.163/6.533秒。
 3分間、32件retainを2本並行しながら独立queryを0.5秒おきに送り、retain25回/query358回は全200、
@@ -340,7 +343,7 @@ Proxmoxのuser/role/token/ACLはTerraform管理外で、apply前に人が用意�
 ### ORT rerankerのbuild・一致検査（WS18、2026-10-18）
 
 `homelab-tei-reranker-onnx`は元revision `bb46934ee9ed09f850b9fcff17501b3ef7ddb2b3`を
-FP32 / opset17 / 動的batch・sequence軸でexportし、TEI cpu-1.9.4へ同梱する。
+FP32 / opset17 / 動的batch・sequence軸でexportし、TEI cpu-1.10.1へ同梱する。
 元モデルカードのApache-2.0宣言を確認済み。imageの`/model/`にLICENSE・MODEL_CARD.md・変更内容のNOTICEと
 export.json・SHA256SUMSを保存する。実行時は`--model-id /model`と`HF_HUB_OFFLINE=1`でネットワーク取得を行わない。
 モデル名・revisionは`export_model.py`で固定する。Ansibleのreranker model/revision変数はバックアップ出典情報だけに残し、
@@ -350,7 +353,7 @@ Candleが使うtanh近似に合わせ、hidden層と分類headを`gelu_pytorch_t
 WS15では20候補p50 3.49→約1.07秒、24クエリ・96回で全順位一致、最大スコア差2.21e-6。
 これはローカル単体試験で、本番の会話p95の保証ではない。embeddingのCandle・prefix・次元・既存vectorは変更しない。
 
-WS18でrepoのimageを実際にbuildし、6 CPU / 4g / swapなし / C64 / workers6で各60回を直列測定した。
+WS18ではcpu-1.9.4ベースのimageをbuildし、6 CPU / 4g / swapなし / C64 / workers6で各60回を直列測定した。
 8回の20/30候補warm-upを各backendで破棄し、cgroup memory.peakを測った（page cache込み）。
 
 | backend | 20候補 p50 / p95秒 | 30候補 p50 / p95秒 | 起動warm-up / 全負荷peak GiB |

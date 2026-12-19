@@ -95,12 +95,13 @@ services:
 
   embedding:
     # HuggingFace Text Embeddings Inference (CPU), ghcr.io/huggingface/
-    # text-embeddings-inference pinned to the cpu-1.9.4 index digest.
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d
+    # text-embeddings-inference pinned to the cpu-1.10.1 index digest.
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f
     restart: unless-stopped
     # WS16 cpu-1.9.4: swap-free 4096-token warm-up/workload peak ~5.38 GiB.
-    # Keep 8g (~2.62 GiB headroom); WS13 also confirmed startup OOM at 4g.
-    # Throughput scales almost linearly from 1 to 2 to 4 CPUs. Background retain
+    # Keep 8g (~2.62 GiB measured headroom). WS13 saw startup OOM at 4g.
+    # Re-measure after deploying cpu-1.10.1.
+    # WS16 throughput scaled almost linearly from 1 to 2 to 4 CPUs. Background retain
     # can overlap rerank: embedding 4 + reranker 6 leaves 2 of the VM's 12 vCPUs.
     mem_limit: 8g
     cpus: "${TEI_EMBEDDING_CPUS:?set TEI_EMBEDDING_CPUS}"
@@ -111,7 +112,7 @@ services:
       - --revision
       - "${TEI_EMBEDDING_REVISION:?set TEI_EMBEDDING_REVISION}"
       # Two Hindsight requests x 32 inputs, plus 64 permits of headroom.
-      # TEI 1.9 acquires a permit immediately for every input, not per HTTP call.
+      # TEI acquires one permit per input.
       - --max-concurrent-requests
       - "128"
       # WS13b: retain embeds extracted facts augmented with dates/entities,
@@ -125,9 +126,8 @@ services:
       - --auto-truncate
     environment:
       PORT: "8080"
-      # Never reach the network: the role pre-fetched the pinned revision into
-      # MODELS_DIR with a one-shot container that had a working resolver for the
-      # xet CDN. See docs in the role defaults.
+      # The role pre-fetches the pinned revision into MODELS_DIR. The local
+      # snapshot path above bypasses Hub requests at runtime.
       HF_HUB_OFFLINE: "1"
       RAYON_NUM_THREADS: "${TEI_EMBEDDING_THREADS:?set TEI_EMBEDDING_THREADS}"
       OMP_NUM_THREADS: "${TEI_EMBEDDING_THREADS:?set TEI_EMBEDDING_THREADS}"
@@ -159,11 +159,13 @@ services:
     # Built by .github/workflows/tei-reranker-onnx-image.yml (pinned FP32 ONNX
     # with Candle-compatible tanh GELU on TEI cpu-1.9.4 ORT). Pinned to the
     # digest published by the first workflow run (tag cpu-1.9.4, 2026-10-18).
+    # Update this digest after the cpu-1.10.1 rebuild is published.
     image: ghcr.io/koji-genba/homelab-tei-reranker-onnx@sha256:16c19a3819abd2db50b9113af52cc612d5acbc804557888ce48f668a4e519edf
     restart: unless-stopped
     # ORT uses num_cpus 1.17 (cgroup v1/v2 quota aware) for intra-op threads:
     # 6 CPU quota -> 6 threads; OMP/MKL/Rayon envs alone do not set ORT threads.
-    # WS15: FP32/tanh peak ~2.77 GiB at 4g, ~3.3x faster than Candle locally.
+    # WS15 (cpu-1.9.4): FP32/tanh peak ~2.77 GiB at 4g, ~3.3x faster than Candle.
+    # Re-measure after deploying the cpu-1.10.1 reranker image.
     mem_limit: 4g
     memswap_limit: 4g
     cpus: "${TEI_RERANKER_CPUS:?set TEI_RERANKER_CPUS}"
