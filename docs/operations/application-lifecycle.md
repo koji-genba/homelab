@@ -56,6 +56,13 @@ AGE_IDENTITY_FILE=/secure/path/age-identity.txt make ansible-apply
 Ansibleは変更を検出したときだけ、NFS markerとimage digestを再確認した上でprojectを
 force-recreateする。Apps VMにage identityを保持しない。
 
+ただし、AdGuard Homeは起動のたびに設定ファイルを書き戻す（既定値の追加、表記と順序の正規化）。
+そのため次の適用ではAdGuard設定の生成が毎回changedになり、実際には**ほぼ毎回の`make ansible-apply`で
+全projectがforce-recreateされ、DNS・SMBなども短時間途切れる**。利用者は運用者1人で、適用は手動かつ
+低頻度で、停止は短い。そのため、これは直さずに運用で受け入れる（2026-12-19判断、#35）。
+適用は利用の少ない時間に行い、DNSが一瞬途切れる前提で実行する。前回の適用で失敗したprojectも、
+この挙動によって次の適用で作り直される。
+
 ## 新しいCompose projectの追加
 
 project一覧はAnsibleが描画するhelper（`homelab-compose-up`等）に埋め込まれている。このため新しい
