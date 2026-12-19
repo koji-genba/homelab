@@ -20,15 +20,14 @@ browser
 - 到達元の制限は既存どおりnftablesとIX2215 ACLで行う。Host portは公開しない
 - DGXもServer VLAN 10なので、IX2215のACL変更は不要である
 - imageはv0.11.4のdigestでpinする（`files/services/compose/open-webui/compose.yaml`）
-- dataは`/mnt/tank-gen2/data/k8s-volumes/open-webui`（pve1）→ `/srv/homelab/nfs/open-webui`
+- dataは`/mnt/tank-gen2/data/apps/open-webui`（pve1）→ `/srv/homelab/nfs/open-webui`
   （Apps VM）→ container `/app/backend/data`の順にmountされる
 - Compose project名は`homelab-open-webui`で、lifecycle helperが導出する
 
 ## 設計上の判断
 
-- **dataは既存の`k8s-volumes`親exportの下に置く。** この親exportはすでにApps VM `/32`へ公開済み
-  なので`/etc/exports`は変わらず、directoryとmarkerを足すだけで済む。`k8s-volumes`には自動
-  snapshotがない（[NFS export契約](nfs-export.md)）ため、chat履歴はsnapshotされない
+- **dataは`apps`親exportの下に置く。** 親exportはApps VMの`/32`に公開する。
+  自動snapshotは無く、chat履歴も[#190の移行前snapshot](nfs-export.md#issue-190)の対象になる
 - **runtime secretをSOPS bundleへ足さない。** session署名keyはimageが
   `/app/backend/data/.webui_secret_key`へ生成する（`WEBUI_SECRET_KEY_FILE`）。dataと一緒に
   復元される。このfileを消すと全userがsign outされる
@@ -53,9 +52,9 @@ browser
 repoはNFS serverを変更しないので、他の作業より先に手動で行う。
 
 ```sh
-install -d -o root -g root -m 0750 /mnt/tank-gen2/data/k8s-volumes/open-webui
-printf '%s\n' open-webui-data > /mnt/tank-gen2/data/k8s-volumes/open-webui/.homelab-export
-exportfs -v | grep k8s-volumes
+install -d -o root -g root -m 0750 /mnt/tank-gen2/data/apps/open-webui
+printf '%s\n' open-webui-data > /mnt/tank-gen2/data/apps/open-webui/.homelab-export
+exportfs -v | grep -F /mnt/tank-gen2/data/apps
 ```
 
 containerはrootで動き、exportは`no_root_squash`なので`root:root 0750`で足りる。Ansibleが新しい
@@ -90,7 +89,7 @@ mountを描画した後にmarkerが無いと、mount guardが**全project**で�
 
 | 項目 | 確認方法 | 結果 |
 | --- | --- | --- |
-| pve1 directory/marker | `ls -ld /mnt/tank-gen2/data/k8s-volumes/open-webui; cat /mnt/tank-gen2/data/k8s-volumes/open-webui/.homelab-export` | 2026-10-10 作成・確認済み（`root:root 0750`） |
+| pve1 directory/marker | `ls -ld /mnt/tank-gen2/data/apps/open-webui; cat /mnt/tank-gen2/data/apps/open-webui/.homelab-export` | 2026-10-10 旧export配下で作成・確認済み（`root:root 0750`）。新pathは#190で確認 |
 | Apps VM mount + marker | `ssh deploy@192.168.10.101 'findmnt /srv/homelab/nfs/open-webui; cat /srv/homelab/nfs/open-webui/.homelab-export'` | 2026-10-10 確認済み（nfs4、`nconnect=8`、mount guard通過） |
 | `docker compose ps`がhealthy | `ssh deploy@192.168.10.101 sudo docker compose --project-name homelab-open-webui --env-file /etc/homelab/compose.env -f /opt/homelab/files/services/compose/open-webui/compose.yaml ps` | 2026-10-10 確認済み。初回起動は約50秒でhealthy |
 | FQDNへのアクセスとTLS | `curl -sI https://openwebui.kojigenba-srv.com` | 2026-10-10 確認済み（`/health`が200、Let's Encrypt証明書、WebSocketは101） |

@@ -154,7 +154,7 @@ by-idと再構築前の採取記録で照合する。
 | --- | --- | --- |
 | nvme1n1 | KIOXIA-EXCERIA PLUS G3 SSD / 931.5G | OS（LVM + ext4） |
 | nvme0n1 | WD_BLACK SN770 1TB / 931.5G | VM disk / vmpool |
-| sda / sdb | TOSHIBA HDWG62CUZSVA / 各20T | tank-gen2 mirror（shared・k8s-volumes） |
+| sda / sdb | TOSHIBA HDWG62CUZSVA / 各20T | tank-gen2 mirror（shared・apps） |
 | sdc / sde | TOSHIBA MD04ACA400 / 各3.6T | tank-gen1 mirror（[scratch作業用](scratch-storage.md)、2026-11-05反映・確認済み） |
 | sdd | PLEXTOR PX-512M8VC / 476.9G | tank-gen2 L2ARC |
 | by-idで識別 | Seagate ST24000DM001-3Y7103 / 各24TB、DN02 | tank-gen3 mirror（ai・archive） |
@@ -164,7 +164,7 @@ by-idと再構築前の採取記録で照合する。
 | --- | --- |
 | vmpool（単一disk） | `nvme-WD_BLACK_SN770_1TB_22390J802169-part1` |
 | tank-gen1 mirror（scratch用、SLOG / L2ARCなし。2026-11-05反映済み） | `wwn-0x50000398bb903d0d-part1`、`wwn-0x50000398bb883e91-part1` |
-| tank-gen2 mirror（shared・k8s-volumes） | `ata-TOSHIBA_HDWG62CUZSVA_9562A00WFDQJ-part1`、`ata-TOSHIBA_HDWG62CUZSVA_9562A00QFDQJ-part1` |
+| tank-gen2 mirror（shared・apps） | `ata-TOSHIBA_HDWG62CUZSVA_9562A00WFDQJ-part1`、`ata-TOSHIBA_HDWG62CUZSVA_9562A00QFDQJ-part1` |
 | tank-gen3 mirror（ai・archive） | `ata-ST24000DM001-3Y7103_ZXA2KJFS`、`ata-ST24000DM001-3Y7103_K1N00Y6B`（disk全体。作成後はpartitionも照合） |
 | tank-gen2 L2ARC | `ata-PLEXTOR_PX-512M8VC_P02947400134-part1` |
 | cache-pool mirror（`autotrim=on`） | `ata-KIOXIA-EXCERIA_SATA_SSD_85LB61PUK0Z5-part1`、`ata-KIOXIA-EXCERIA_SATA_SSD_51VB81OWKJ72-part1` |
@@ -266,7 +266,7 @@ tank-gen1/data/scratch        /mnt/tank-gen1/data/scratch
 tank-gen1/data/hermes         /mnt/tank-gen1/data/hermes
 tank-gen2                     /mnt/tank-gen2
 tank-gen2/data                /mnt/tank-gen2/data
-tank-gen2/data/k8s-volumes    /mnt/tank-gen2/data/k8s-volumes
+tank-gen2/data/apps           /mnt/tank-gen2/data/apps
 tank-gen2/data/shared         /mnt/tank-gen2/data/shared
 tank-gen2/data/vm-backups     /mnt/tank-gen2/data/vm-backups
 tank-gen3                     /mnt/tank-gen3

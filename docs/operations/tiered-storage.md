@@ -160,11 +160,11 @@ modeやmtimeは元のSSDディレクトリが削除されていると復元元�
 ## ZFS snapshotポリシー
 
 moverの対象: `tank-gen2/data/shared`のみ（スクリプトの`DATASET`で指定し自動取得）。
-この自動取得には`cache-pool`上の残存ファイル、`ai`、`archive`、`k8s-volumes`、`scratch`、`hermes`（2026-11-05追加済み）、VM内named volumeは含まれない。
+この自動取得には`cache-pool`上の残存ファイル、`ai`、`archive`、`apps`、`scratch`、`hermes`（2026-11-05追加済み）、VM内named volumeは含まれない。
 `archive`は別の`archive-snapshot.sh`で毎日04:30に自動取得する（後述）。
-`k8s-volumes`には自動snapshotがなく、2026-11-04に最後の手動snapshotも削除した。
-取得方針の統一は[issue #185](https://github.com/koji-genba/homelab/issues/185)、
-名前を変えるかは[issue #190](https://github.com/koji-genba/homelab/issues/190)で扱う。
+`tank-gen2/data/apps`には自動snapshotがない。[#190の改名手順](nfs-export.md#issue-190)で取得する
+移行前snapshotは、検証完了後も移行日から最低14日間保持する。
+取得方針の統一は[issue #185](https://github.com/koji-genba/homelab/issues/185)で扱う。
 snapshotは同じdataset上の世代保持であり、backupと同義ではない。SSDに残るファイルの復旧方針と、
 pool喪失に備える別媒体へのbackupは別に確認する。保持世代の正は各スクリプトのprune処理である。
 
