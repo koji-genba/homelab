@@ -5,7 +5,7 @@ terraform {
     proxmox = {
       source = "bpg/proxmox"
       # Pin the exact provider build used by this root.
-      version = "0.125.2"
+      version = "0.126.0"
     }
   }
 }
