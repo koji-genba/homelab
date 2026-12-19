@@ -135,11 +135,14 @@ assert '--max-batch-requests' not in argv
 assert argv[argv.index('--tokenization-workers') + 1].startswith('${TEI_RERANKER_TOKENIZATION_WORKERS:')
 assert limits['agent_stack_reranker_max_candidates_mid'] == 20
 assert limits['agent_stack_reranker_max_candidates_high'] == 30
-# WS16: the image and per-input permits must agree with the Hindsight fan-out.
-# Compose names the CPU tag for Dependabot; provenance defaults keep the digest.
-assert embedding['image'].startswith('ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4@')
-assert embedding['image'].replace(':cpu-1.9.4@', '@') == limits['agent_stack_tei_image']
-assert embedding['image'].endswith('@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d')
+# Keep the Compose, provenance, build and publish pins in sync.
+tei_image = limits['agent_stack_tei_image']
+tei_pin = re.fullmatch(
+    r'ghcr\.io/huggingface/text-embeddings-inference:(cpu-\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}',
+    tei_image,
+)
+assert tei_pin, tei_image
+assert embedding['image'] == tei_image
 # WS18: only embedding is fetched on the VM. ORT is selected by an image-
 # bundled ONNX graph; no cache mount or mutable model/revision argument remains.
 assert [m['name'] for m in limits['agent_stack_pinned_models']] == ['embedding']
@@ -214,8 +217,8 @@ export_constants = {
 assert limits['agent_stack_reranker_model'] == export_constants['MODEL']
 assert limits['agent_stack_reranker_revision'] == export_constants['REVISION']
 dockerfile = (image_dir / 'Dockerfile').read_text()
-assert dockerfile.count('@' + limits['agent_stack_tei_image'].split('@')[1]) == 2
-assert 'AS candle-reference' in dockerfile and 'AS runtime' in dockerfile
+for stage in ('candle-reference', 'runtime'):
+    assert f'FROM {tei_image} AS {stage}' in dockerfile.splitlines()
 assert '--require-hashes' in dockerfile and '--only-binary=:all:' in dockerfile
 assert '/files/services/images/tei-reranker-onnx' in pathlib.Path('.github/dependabot.yml').read_text()
 export_requirements = (image_dir / 'requirements.txt').read_text().splitlines()
@@ -224,6 +227,8 @@ for line in export_requirements:
         continue
     assert re.fullmatch(r'[A-Za-z0-9_.-]+==[A-Za-z0-9_.+-]+ --hash=sha256:[0-9a-f]{64}', line), line
 workflow = yaml.safe_load(pathlib.Path('.github/workflows/tei-reranker-onnx-image.yml').read_text())
+publish_step = next(step for step in workflow['jobs']['publish']['steps'] if step.get('name') == 'Publish tested image')
+assert publish_step['env']['TEI_CPU_TAG'] == tei_pin[1]
 for job in workflow['jobs'].values():
     for step in job['steps']:
         if 'uses' in step:
