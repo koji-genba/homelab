@@ -98,9 +98,8 @@ services:
     # text-embeddings-inference pinned to the cpu-1.10.1 index digest.
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f
     restart: unless-stopped
-    # WS16 cpu-1.9.4: swap-free 4096-token warm-up/workload peak ~5.38 GiB.
-    # Keep 8g (~2.62 GiB measured headroom). WS13 saw startup OOM at 4g.
-    # Re-measure after deploying cpu-1.10.1.
+    # cpu-1.10.1 production (2026-12-19): warm-up/workload peak ~5.41 GiB
+    # (WS16 cpu-1.9.4: ~5.38 GiB). Keep 8g; WS13 saw startup OOM at 4g.
     # WS16 throughput scaled almost linearly from 1 to 2 to 4 CPUs. Background retain
     # can overlap rerank: embedding 4 + reranker 6 leaves 2 of the VM's 12 vCPUs.
     mem_limit: 8g
@@ -164,7 +163,8 @@ services:
     # ORT uses num_cpus 1.17 (cgroup v1/v2 quota aware) for intra-op threads:
     # 6 CPU quota -> 6 threads; OMP/MKL/Rayon envs alone do not set ORT threads.
     # WS15 (cpu-1.9.4): FP32/tanh peak ~2.77 GiB at 4g, ~3.3x faster than Candle.
-    # Re-measure after deploying the cpu-1.10.1 reranker image.
+    # cpu-1.10.1 production (2026-12-19): peak ~3.19 GiB, mostly anon; only
+    # ~0.8 GiB headroom. Long-running 1.9.4 also reached the 4g limit (no OOM kill).
     mem_limit: 4g
     memswap_limit: 4g
     cpus: "${TEI_RERANKER_CPUS:?set TEI_RERANKER_CPUS}"
