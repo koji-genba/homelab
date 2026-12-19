@@ -139,19 +139,21 @@ Caddy で `/api/host-terminal*` を403にする。Apps 側の反映順と監視�
 
 | サービス | NFSサーバーパス |
 | --- | --- |
-| SillyTavern | `/mnt/tank-gen2/data/k8s-volumes/sillytavern-sillytavern-data-pvc-85f01a24-9480-4341-a6ad-f44b17cbecaa` |
-| stashPad prod | `/mnt/tank-gen2/data/k8s-volumes/stashpad-prod-stashpad-data-pvc-c96b1813-be70-49ca-865f-989e77359a6b` |
-| stashPad staging | `/mnt/tank-gen2/data/k8s-volumes/stashpad-staging-stashpad-data-pvc-ecc8b17c-bd0a-47db-b169-248d5d98995b` |
-| Open WebUI | `/mnt/tank-gen2/data/k8s-volumes/open-webui` |
+| SillyTavern | `/mnt/tank-gen2/data/apps/sillytavern` |
+| stashPad prod | `/mnt/tank-gen2/data/apps/stashpad-prod` |
+| stashPad staging | `/mnt/tank-gen2/data/apps/stashpad-staging` |
+| Open WebUI | `/mnt/tank-gen2/data/apps/open-webui` |
 | stashPad media | `/mnt/shared/koji-genba/stashPadLib` |
 | Samba shared | `/mnt/shared` |
 | Samba shared-hdd | `/mnt/tank-gen2/data/shared` |
 | Samba archive | `/mnt/tank-gen3/data/archive` |
 | Samba ai / DGX Spark | `/mnt/tank-gen3/data/ai` |
+| Samba scratch | `/mnt/tank-gen1/data/scratch` |
+| Samba hermes | `/mnt/tank-gen1/data/hermes` |
 
-現在もopaque PVC由来pathをmountする。`k8s-volumes`は現行のデータパスであり、削除対象ではない。
-`files/infrastructure/ansible/apps/group_vars/apps.yml`の`nfs_mounts`は9 mountである。
-初期7 mountに`ai`を加えて8、Open WebUIを加えて9となった。
+2026-12-19の[#190移行決定](../operations/nfs-export.md#issue-190)を宣言へ反映した。
+旧`k8s-volumes`の3つのPVC由来pathは、表の`apps`配下のサービス名に移行する。Open WebUIも同じ親datasetを使う。
+`files/infrastructure/ansible/apps/group_vars/apps.yml`の`nfs_mounts`には表の11 mountを定義する。
 
 ### Apps VM内のlocal volume
 
@@ -197,9 +199,6 @@ VM側はNFSv4、`hard,_netdev`を使用する。systemd mount unit、`RequiresMo
 
 ## 未達の目標・未決事項
 
-- opaque PVC由来pathから`/mnt/tank-gen2/data/apps/{sillytavern,stashpad-prod,stashpad-staging}/`へ
-  copy/検証して宣言を切り替える計画は、現行コードには未反映である。既存計画では`mv`を使わず、
-  UID/GID、ACL、xattr、hardlinkを保持する。計画の継続・撤回は未決である。
 - `no_root_squash`は初期互換性のための契約であり、UID/GID検証後に`root_squash`へ
   狭められるか再評価する目標は未決である。
 

@@ -21,11 +21,11 @@
 `/mnt/shared`の`fsid=100`と`/mnt/tank-gen2/data/shared`の`fsid=101`が契約どおりであることを再確認した。
 以下の表はその後の変更を反映しており、`/mnt/shared`の`async`は2026-10-29の変更後の値である。
 
-以下の表は切り替え完了時の契約。過去の実測が新pathを検証済みという意味ではない。
+以下の表の`apps`は、2026-12-19に決定した[#190切り替え](#issue-190)後の契約である。
 
 | サーバーpath | client範囲 | 主要option（契約） | 固有option |
 | --- | --- | --- | --- |
-| `/mnt/tank-gen2/data/k8s-volumes` | `192.168.10.101/32` | `sync,wdelay,hide,no_subtree_check,sec=sys,rw,secure,no_root_squash,no_all_squash` | なし |
+| `/mnt/tank-gen2/data/apps` | `192.168.10.101/32` | `sync,wdelay,hide,no_subtree_check,sec=sys,rw,secure,no_root_squash,no_all_squash` | なし |
 | `/mnt/tank-gen3/data/archive` | `192.168.10.101/32` | `sync,wdelay,hide,no_subtree_check,sec=sys,rw,secure,no_root_squash,no_all_squash` | なし |
 | `/mnt/tank-gen2/data/shared` | `192.168.10.101/32` | `sync,wdelay,hide,no_subtree_check,sec=sys,rw,secure,no_root_squash,no_all_squash` | `fsid=101` |
 | `/mnt/shared` | `192.168.10.101/32` | `async,wdelay,hide,no_subtree_check,sec=sys,rw,secure,no_root_squash,no_all_squash` | `fsid=100`（2026-10-29にasync化） |
@@ -49,21 +49,20 @@ datasetも`readonly=off`（書き込み可）とし、毎日04:30の自動snapsh
 | `/mnt/tank-gen2/data/shared` | Samba `shared-hdd` | read/write |
 | `/mnt/tank-gen3/data/archive` | Samba `archive` | read/write（自動snapshotで世代保持） |
 | `/mnt/shared/koji-genba/stashPadLib` | stashPad media | container bind mountはread-only |
-| `/mnt/tank-gen2/data/k8s-volumes/sillytavern-sillytavern-data-pvc-85f01a24-9480-4341-a6ad-f44b17cbecaa` | SillyTavern data | read/write |
-| `/mnt/tank-gen2/data/k8s-volumes/stashpad-prod-stashpad-data-pvc-c96b1813-be70-49ca-865f-989e77359a6b` | stashPad prod metadata | read/write |
-| `/mnt/tank-gen2/data/k8s-volumes/stashpad-staging-stashpad-data-pvc-ecc8b17c-bd0a-47db-b169-248d5d98995b` | stashPad staging metadata | read/write |
+| `/mnt/tank-gen2/data/apps/sillytavern` | SillyTavern data | read/write |
+| `/mnt/tank-gen2/data/apps/stashpad-prod` | stashPad prod metadata | read/write |
+| `/mnt/tank-gen2/data/apps/stashpad-staging` | stashPad staging metadata | read/write |
 
 stashPad mediaは`/mnt/shared`の子であり、同じclientに親exportのwrite権限がある。したがって、子pathを
 別のread-only exportにするだけではserver側のsecurity boundaryにならない。実際の書込み防止はComposeの
 read-only bind mountで行う。
 
-Open WebUIのdata用に、次のpathを2026-10に宣言へ追加した。`k8s-volumes`親exportの下のdirectoryなので
-export設定は変わらない。pve1側のdirectoryとmarkerは2026-10-10に作成し、`exportfs -v`に変化がない
-ことを確認した。
+Open WebUIのdirectoryとmarkerは2026-10-10に旧親export配下で作成した。#190では親exportの改名に
+合わせてmount sourceを切り替える。
 
 | 利用path | Apps VMでの用途 | アクセス |
 | --- | --- | --- |
-| `/mnt/tank-gen2/data/k8s-volumes/open-webui` | Open WebUI data | read/write |
+| `/mnt/tank-gen2/data/apps/open-webui` | Open WebUI data | read/write |
 
 手順は[Open WebUI運用](open-webui.md)にある。
 
@@ -223,9 +222,9 @@ awk '/^device 192.168.10.11/{d=$2} /xprt:/{c[d]++} END{for(k in c) print c[k], k
 | `/mnt/tank-gen2/data/shared/.homelab-export-shared-hdd` | `shared-hdd` |
 | `/mnt/tank-gen3/data/archive/.homelab-export` | `archive` |
 | `/mnt/tank-gen2/data/shared/koji-genba/stashPadLib/.homelab-export` | `stashpad-media` |
-| `/mnt/tank-gen2/data/k8s-volumes/sillytavern-sillytavern-data-pvc-85f01a24-9480-4341-a6ad-f44b17cbecaa/.homelab-export` | `sillytavern-data` |
-| `/mnt/tank-gen2/data/k8s-volumes/stashpad-prod-stashpad-data-pvc-c96b1813-be70-49ca-865f-989e77359a6b/.homelab-export` | `stashpad-prod-data` |
-| `/mnt/tank-gen2/data/k8s-volumes/stashpad-staging-stashpad-data-pvc-ecc8b17c-bd0a-47db-b169-248d5d98995b/.homelab-export` | `stashpad-staging-data` |
+| `/mnt/tank-gen2/data/apps/sillytavern/.homelab-export` | `sillytavern-data` |
+| `/mnt/tank-gen2/data/apps/stashpad-prod/.homelab-export` | `stashpad-prod-data` |
+| `/mnt/tank-gen2/data/apps/stashpad-staging/.homelab-export` | `stashpad-staging-data` |
 
 ADR-0006の`ai` exportを追加した時点で、次の1件が加わって8つになる。
 
@@ -237,7 +236,7 @@ Open WebUIのdata pathを追加した時点で、次の1件がさらに加わる
 
 | server側の実体path | marker内容 |
 | --- | --- |
-| `/mnt/tank-gen2/data/k8s-volumes/open-webui/.homelab-export` | `open-webui-data` |
+| `/mnt/tank-gen2/data/apps/open-webui/.homelab-export` | `open-webui-data` |
 
 scratchの追加時に次の1件も作成し、Apps・両DGXで値を確認した（2026-11-05）。
 
@@ -252,12 +251,8 @@ scratchのmarkerはsnapshot/backupに含めず、喪失時はREADME・dataset・
 
 markerはApps VMの未mount directoryには絶対に作らない。NFS server local consoleで対象datasetとpathを
 確認して作成し、scratch・hermes以外は各datasetのsnapshot/backup方針に従う。`archive`は毎日04:30の自動snapshot対象である。
-`k8s-volumes`には自動snapshotがないため、少なくとも移行前snapshotを別途取得してからフェーズ2へ進む。
-
-2026-11-04の補足: 明示の了承を得てPhase 5直前の手動snapshotも削除したため、
-現在の`k8s-volumes`には自動・手動ともsnapshotがない。
-取得方針は[issue #185](https://github.com/koji-genba/homelab/issues/185)、
-名前を変えるかは[issue #190](https://github.com/koji-genba/homelab/issues/190)で扱う。
+`apps`には自動snapshotがない。旧datasetのPhase 5直前snapshotは2026-11-04に了承を得て削除した。
+#190では改名直前に手動snapshotを取得する。現行の取得方針は[issue #185](https://github.com/koji-genba/homelab/issues/185)で扱う。
 
 ## 手動反映の記録手順
 
@@ -270,3 +265,423 @@ markerはApps VMの未mount directoryには絶対に作らない。NFS server lo
 7. 意図しないclientからmountできないことを確認する。
 
 実施時は日付、操作者、変更前後の`exportfs -v`、設定fileのhash、対応するGit commitを移行記録へ残す。
+
+<a id="issue-190"></a>
+
+## Apps datasetの改名（#190）
+
+2026-12-19に、旧 `tank-gen2/data/k8s-volumes` を `tank-gen2/data/apps` へ改名すると決定した。
+親のmountpoint設定を継承し、3つのPVC由来directoryは同じdataset内の `mv` でサービス名に揃える。
+Open WebUIのdirectory名、Apps VMのmount先、markerと `compose.env` はそのまま使う。
+[issue #190](https://github.com/koji-genba/homelab/issues/190)
+
+本番作業は運用者の承認を得て行う。各blockは指定ホストで上から順に実行する。
+エラーや期待値との不一致があれば次へ進まず、到達した段階の切り戻しに従う。
+手動停止の対象は4 projectのみ。Ansible適用時は全projectのforce-recreateを見込み、
+最後にApps VMを1回再起動するため、適用と再起動の両方でDNS・SMBの中断を見込む。
+[Appsライフサイクル #35](application-lifecycle.md#ansibleで生成する設定)
+
+### 1. 事前確認とmerge
+
+**pve1（`192.168.10.11`、root）**。VM 101の2026-12-19取得分（または後続の正常な世代）を
+`vm-backups` の一覧で確認する。これはVM側の復元に使う。NFSデータは手順3のsnapshotで保護する。
+[週次vzdump #301](proxmox-host-recovery.md#apps-vmの週次vzdump)
+
+```bash
+(
+  set -euo pipefail
+  pvesm list vm-backups --content backup --vmid 101
+  exportfs -v
+  grep -E '^/mnt/tank-gen2/data/k8s-volumes[[:blank:]]+' /etc/exports
+  ls -A /etc/exports.d
+  zfs get mountpoint,mounted,sharenfs tank-gen2/data/k8s-volumes
+  zfs list -r -t filesystem tank-gen2/data/k8s-volumes
+  zfs list -H -t snapshot -o name | awk '/^tank-gen2\/data\/k8s-volumes@/'
+  ls -ld /mnt/tank-gen2/data/k8s-volumes/*
+  test ! -e /mnt/tank-gen2/data/apps
+  test ! -L /mnt/tank-gen2/data/apps
+)
+```
+
+旧親exportは `192.168.10.101/32(rw,sync,no_subtree_check,no_root_squash)` の1行のみ（固有fsidなし）。
+`/etc/exports.d` は空、旧datasetのmountpointは継承値でmountedはyes、sharenfsはoff。
+子datasetは無く、snapshotは事前確認時点で0件。新dataset名とmountpointが空いていることを確認する。
+
+**Apps VM（`192.168.10.101`）**。4 mountはすべて `192.168.10.11:/mnt/tank-gen2/data/k8s-volumes/` 配下の
+旧directoryに対するnfs4/rw。各markerの期待値は `<project>-data`。
+既にpauseがある場合は、その理由を解消してから作業をやり直す。
+VM checkoutがcleanで、既存projectが正常稼働していることも確認する。
+
+```bash
+(
+  set -euo pipefail
+  sudo test ! -e /var/lib/homelab/reconcile.paused
+  checkout_status=$(sudo git -C /opt/homelab status --porcelain --untracked-files=all)
+  test -z "$checkout_status"
+  sudo /usr/local/sbin/homelab-mount-guard
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    path="/srv/homelab/nfs/$project"
+    findmnt -rn -M "$path" -o TARGET,SOURCE,FSTYPE,OPTIONS
+    marker=$(sudo cat "$path/.homelab-export")
+    printf '%s %s\n' "$project" "$marker"
+    test "$marker" = "$project-data"
+  done
+)
+```
+
+**管理端末（適用に使うrepo checkout）**。まだmergeしていない状態で、直前のmainのSHAを
+移行記録に控える。pause中はApps VMのcheckoutを直接更新せず、再開時にreconcileに差分を処理させる。
+
+```bash
+(
+  set -euo pipefail
+  checkout_status=$(git status --porcelain --untracked-files=all)
+  test -z "$checkout_status"
+  git switch main
+  git pull --ff-only origin main
+  test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+  git rev-parse HEAD
+)
+```
+
+事前確認が揃ったら、コードと運用文書を含む#190のPRをmergeし、続けて手順2へ進む。
+手順4まではAppsへのAnsible適用を控える。[本人によるPRのmerge](application-lifecycle.md#本人による-pr-のマージ)
+
+```bash
+gh pr merge feat/190-rename-k8s-volumes --merge --admin --delete-branch
+```
+
+### 2. 4 projectの停止とunmount
+
+**Apps VM**。pause fileを作った上でtimerを止める。既に開始したreconcileは完了まで待つ。
+手順4のAnsibleでtimerが起動してもpause fileが残っている間はreconcileをスキップする。
+
+```bash
+(
+  set -euo pipefail
+  sudo test ! -e /var/lib/homelab/reconcile.paused
+  sudo touch /var/lib/homelab/reconcile.paused
+  sudo systemctl stop homelab-app-reconcile.timer
+  while :; do
+    state=$(systemctl show -p ActiveState --value homelab-app-reconcile.service)
+    case "$state" in
+      inactive) break ;;
+      activating|active|deactivating) sleep 2 ;;
+      *) sudo journalctl -u homelab-app-reconcile.service -n 30 --no-pager; exit 1 ;;
+    esac
+  done
+)
+```
+
+次のblockは、切り戻し時に一部だけmount済み・起動済みの状態でも使える。
+`down` には `--volumes` を付けない。unmountは通常の `umount` で行い、busyなら原因を取り除いてから進む。
+`homelab-apps.service` 全体の停止は不要。手順5の再起動まではApps VMを再起動しない。
+
+```bash
+(
+  set -euo pipefail
+  sudo test -f /var/lib/homelab/reconcile.paused
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    sudo docker compose --project-name "homelab-$project" --env-file /etc/homelab/compose.env \
+      --file "/opt/homelab/files/services/compose/$project/compose.yaml" down --remove-orphans
+    containers=$(sudo docker ps -aq --filter "label=com.docker.compose.project=homelab-$project")
+    test -z "$containers"
+  done
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    path="/srv/homelab/nfs/$project"
+    if findmnt -rn -M "$path"; then
+      sudo umount "$path"
+    fi
+  done
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    if findmnt -rn -M "/srv/homelab/nfs/$project"; then
+      exit 1
+    fi
+  done
+)
+```
+
+### 3. snapshot・export・dataset改名
+
+**pve1（root）**。Apps VMで4 mountが外れた後に実行する。
+`/root/homelab-190` にsnapshot名、変更前後の設定とexport一覧を保持する。
+`exportfs -u` は旧親exportを指定して解除し、ZFSが旧mountpointを外せるようにする。
+`sed` はpath・client・optionが一致する1行のpathだけを置換する。
+
+```bash
+(
+  set -euo pipefail
+  cd /root
+  old=tank-gen2/data/k8s-volumes
+  new=tank-gen2/data/apps
+  old_path="/mnt/$old"
+  new_path="/mnt/$new"
+  rule='^/mnt/tank-gen2/data/k8s-volumes([[:blank:]]+192\.168\.10\.101/32\(rw,sync,no_subtree_check,no_root_squash\)[[:blank:]]*)$'
+  state=/root/homelab-190
+  test "$(grep -Ec "$rule" /etc/exports)" -eq 1
+  test "$(grep -Ec '^/mnt/tank-gen2/data/k8s-volumes[[:blank:]]' /etc/exports)" -eq 1
+  test ! -e "$new_path"
+  test ! -L "$new_path"
+  if zfs list -H "$new" >/dev/null 2>&1; then exit 1; fi
+
+  mkdir -m 0700 "$state"
+  snap="pre-rename-$(date +%Y%m%d)"
+  printf '%s\n' "$snap" > "$state/snapshot"
+  zfs snapshot "$old@$snap"
+  cp -a /etc/exports "$state/exports.before"
+  exportfs -v > "$state/exportfs.before"
+  sed -E "s|${rule}|$new_path\\1|" "$state/exports.before" > "$state/exports.after"
+  grep -E '^/mnt/tank-gen2/data/apps[[:blank:]]' "$state/exports.after"
+  cmp /etc/exports "$state/exports.before"
+
+  exportfs -u "192.168.10.101/32:$old_path"
+  cp "$state/exports.after" /etc/exports
+  zfs rename "$old" "$new"
+  test "$(zfs get -H -o value mountpoint "$new")" = "$new_path"
+  findmnt -rn -M "$new_path" -S "$new"
+  for project in sillytavern stashpad-prod stashpad-staging; do
+    test ! -e "$new_path/$project"
+    test ! -L "$new_path/$project"
+  done
+  mv -T "$new_path/sillytavern-sillytavern-data-pvc-85f01a24-9480-4341-a6ad-f44b17cbecaa" "$new_path/sillytavern"
+  mv -T "$new_path/stashpad-prod-stashpad-data-pvc-c96b1813-be70-49ca-865f-989e77359a6b" "$new_path/stashpad-prod"
+  mv -T "$new_path/stashpad-staging-stashpad-data-pvc-ecc8b17c-bd0a-47db-b169-248d5d98995b" "$new_path/stashpad-staging"
+
+  exportfs -ra
+  exportfs -v | tee "$state/exportfs.after"
+  sha256sum "$state/exports.before" /etc/exports
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    test "$(cat "$new_path/$project/.homelab-export")" = "$project-data"
+  done
+  zfs list -t snapshot "$new@$snap"
+)
+```
+
+変更前後の `exportfs -v` を比較し、親pathだけが `/mnt/tank-gen2/data/apps` に変わり、
+client・option・他のexportが同じことを確認する。
+
+### 4. Apps VMに適用して検証
+
+**管理端末**。事前確認と同じmain checkoutで、#190を含む版を取得する。
+SSH agentとage identityは[通常のApps適用](application-lifecycle.md#ansibleで生成する設定)と同じ設定を使う。
+Ansibleは4つの新sourceをmountしてfstabを更新し、mount guardを再描画する。
+`compose.env` の値は同じだが、#35の運用判断どおり、AdGuard設定の再描画による全projectの
+force-recreateとDNS・SMBの短い中断を見込む。force-recreate自体はruntime変更時に走る。
+
+```bash
+(
+  set -euo pipefail
+  git switch main
+  git pull --ff-only origin main
+  test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+  git rev-parse HEAD
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    grep -Fx "    export: /mnt/tank-gen2/data/apps/$project" files/infrastructure/ansible/apps/group_vars/apps.yml
+  done
+  make ansible-apply
+)
+```
+
+**Apps VM**。適用成功後、次のblockでfstabとlive mountを確認する。
+個別のupは未起動のprojectも起動し、起動済みなら通常のCompose upとして実行される。
+
+```bash
+(
+  set -euo pipefail
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    path="/srv/homelab/nfs/$project"
+    expected="192.168.10.11:/mnt/tank-gen2/data/apps/$project nfs4"
+    test "$(findmnt --fstab -rn -M "$path" -o SOURCE,FSTYPE)" = "$expected"
+    test "$(findmnt -rn -M "$path" -o SOURCE,FSTYPE)" = "$expected"
+    findmnt -rn -M "$path" -o TARGET,SOURCE,FSTYPE,OPTIONS
+  done
+  sudo /usr/local/sbin/homelab-mount-guard
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    sudo /usr/local/sbin/homelab-compose-up "$project"
+  done
+)
+```
+
+**利用端末**。通常の接続先で以下を確認する。
+
+| 対象 | 確認 |
+| --- | --- |
+| [SillyTavern](https://sillytavern.kojigenba-srv.com) | 既存会話を開き、テスト用の会話または設定を保存・再読込 |
+| [Open WebUI](https://openwebui.kojigenba-srv.com) | 既存session・chat履歴を開き、DGXのmodelで短いchatを保存・再読込 |
+| [stashPad prod](https://prod.stashpad.kojigenba-srv.com)・[staging](https://staging.stashpad.kojigenba-srv.com) | 両方で既存libraryを開き、テスト用metadataが各環境で保存され、相手側に現れないことを確認 |
+| [Gatus](https://status.kojigenba-srv.com) | SillyTavern・Open WebUI・stashPad production・stashPad stagingがsuccess。DNS/SMBとHealthchecks.ioのping復帰も確認 |
+
+確認が揃ったら **Apps VM** でpauseを解除する。再開時に取り込んだproject更新があれば
+reconcile完了後の稼働も確認する。
+
+```bash
+(
+  set -euo pipefail
+  sudo rm /var/lib/homelab/reconcile.paused
+  sudo systemctl start homelab-app-reconcile.timer
+  sudo systemctl start homelab-app-reconcile.service
+)
+```
+
+### 5. Apps VMを1回再起動
+
+**Apps VM**。再起動前のboot IDを控える。
+
+```bash
+(
+  set -euo pipefail
+  cat /proc/sys/kernel/random/boot_id
+  sudo systemctl reboot
+)
+```
+
+再接続後、手動でmountやCompose upを行う前に、boot IDが変わり、以下が成功することを確認する。
+起動中なら `homelab-apps.service` の完了を待つ。boot失敗時はpve1のVM consoleから確認する。
+
+```bash
+(
+  set -euo pipefail
+  cat /proc/sys/kernel/random/boot_id
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    path="/srv/homelab/nfs/$project"
+    expected="192.168.10.11:/mnt/tank-gen2/data/apps/$project nfs4"
+    test "$(findmnt --fstab -rn -M "$path" -o SOURCE,FSTYPE)" = "$expected"
+    test "$(findmnt -rn -M "$path" -o SOURCE,FSTYPE)" = "$expected"
+    findmnt -rn -M "$path" -o TARGET,SOURCE,FSTYPE,OPTIONS
+  done
+  for unit in homelab-mount-guard.service homelab-apps.service homelab-app-reconcile.timer homelab-healthchecks-ping.timer; do
+    systemctl is-active "$unit"
+  done
+  sudo /usr/local/sbin/homelab-mount-guard
+  sudo journalctl -b -u homelab-mount-guard.service -u homelab-apps.service --no-pager
+  sudo test ! -e /var/lib/homelab/reconcile.paused
+)
+```
+
+手順4の利用端末での確認を繰り返す。変更前後のexport一覧、設定hash、適用SHA、boot ID、
+アプリと監視の結果を移行記録に残す。#190の受入範囲はここまでとする。
+[#142の再実証条件](apps-vm-recovery.md#通し再構築を実証し直す契機)
+
+### 切り戻し
+
+- **dataset改名前**。exportに手を付けていれば、下記のpve1 blockで `/etc/exports` を戻してreloadする。
+  旧fstabと旧guardが残っているので、下記のApps VM blockで対象mountとprojectを復旧する。
+- **dataset改名後、適用前**。4 mountが外れていることを確認し、下記のpve1 blockで子directoryとdatasetを戻す。
+  その後、旧fstabからmountして起動する。適用を開始していた場合は次の段階として扱う。
+- **適用開始後（途中失敗・再起動後を含む）**。pauseを解除済みなら手順2のpause blockを再実行して
+  実行中のreconcileを待つ。pauseがこの作業から残っている場合はそれを維持する。
+  手順2の停止・unmount blockを再実行する。4 mountが外れてからpve1を戻し、管理端末で旧mainを再適用する。
+
+**pve1（root）**。手順3で `exports.before` を取得した場合に実行する。
+別のexport変更が入った場合は `cmp` で止まり、その変更を保ったまま対象行を戻せるか確認する。
+一部だけ `mv` が済んでいた場合も、名前を変更済みのdirectoryだけを逆方向へ移す。
+
+```bash
+(
+  set -euo pipefail
+  cd /root
+  state=/root/homelab-190
+  old=tank-gen2/data/k8s-volumes
+  new=tank-gen2/data/apps
+  new_path="/mnt/$new"
+  if ! cmp -s /etc/exports "$state/exports.before"; then
+    cmp /etc/exports "$state/exports.after"
+  fi
+  active_exports=$(exportfs -s)
+  if printf '%s\n' "$active_exports" | awk -v path="$new_path" '$1 == path { found = 1 } END { exit !found }'; then
+    exportfs -u "192.168.10.101/32:$new_path"
+  fi
+  if zfs list -H "$new" >/dev/null 2>&1; then
+    findmnt -rn -M "$new_path" -S "$new"
+    for pair in \
+      sillytavern:sillytavern-sillytavern-data-pvc-85f01a24-9480-4341-a6ad-f44b17cbecaa \
+      stashpad-prod:stashpad-prod-stashpad-data-pvc-c96b1813-be70-49ca-865f-989e77359a6b \
+      stashpad-staging:stashpad-staging-stashpad-data-pvc-ecc8b17c-bd0a-47db-b169-248d5d98995b; do
+      current="$new_path/${pair%%:*}"
+      previous="$new_path/${pair#*:}"
+      if test -d "$current"; then
+        test ! -e "$previous"
+        test ! -L "$previous"
+        mv -T "$current" "$previous"
+      else
+        test -d "$previous"
+      fi
+    done
+    zfs rename "$new" "$old"
+  fi
+  findmnt -rn -M "/mnt/$old" -S "$old"
+  cp -a "$state/exports.before" /etc/exports
+  exportfs -ra
+  exportfs -v
+)
+```
+
+**管理端末**。applyを開始していた場合は、切り戻したpve1に対して手順1で控えたSHAから再適用する。
+途中で更新されたfstabと描画物を旧sourceに戻すため、途中失敗でも実施する。
+branchの履歴は巻き戻さず、GitHubで#190をrevertするPRを用意してmergeし、mainの宣言も稼働状態に揃える。
+適用前の切り戻しでも、#190がmerge済みなら同じrevertを行う。
+
+```bash
+(
+  set -euo pipefail
+  read -r -p 'Pre-merge main SHA: ' previous_main
+  test "${#previous_main}" -eq 40
+  checkout_status=$(git status --porcelain --untracked-files=all)
+  test -z "$checkout_status"
+  grep_count=$(git show "$previous_main:files/infrastructure/ansible/apps/group_vars/apps.yml" |
+    grep -Fc 'export: /mnt/tank-gen2/data/k8s-volumes/')
+  test "$grep_count" -eq 4
+  git switch --detach "$previous_main"
+  make ansible-apply
+  git switch main
+)
+```
+
+revertのmerge後は管理端末のmainを `git pull --ff-only origin main` で更新する。
+**Apps VM** で旧fstabからmountし、guardを通して4 projectを起動する。
+
+```bash
+(
+  set -euo pipefail
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    path="/srv/homelab/nfs/$project"
+    source=$(findmnt --fstab -rn -M "$path" -o SOURCE)
+    case "$source" in
+      192.168.10.11:/mnt/tank-gen2/data/k8s-volumes/*) ;;
+      *) exit 1 ;;
+    esac
+    if ! findmnt -rn -M "$path"; then
+      sudo mount "$path"
+    fi
+    test "$(findmnt -rn -M "$path" -o SOURCE)" = "$source"
+  done
+  sudo /usr/local/sbin/homelab-mount-guard
+  sudo systemctl start homelab-apps.service
+  for project in open-webui sillytavern stashpad-staging stashpad-prod; do
+    sudo /usr/local/sbin/homelab-compose-up "$project"
+  done
+)
+```
+
+手順4のアプリと監視が回復し、mainも旧export宣言に戻ったことを確認した上で、
+手順4のpause解除・reconcile再開blockを実行する。切り戻しはrenameとmountの復元で行い、
+移行中の書き込みは保持する。データ自体を復旧する場合は、snapshot内の必要なファイルを別途確認する。
+
+### 移行前snapshotの保持と削除
+
+移行日から最低14日間保持し、手順5までの確認が揃い、切り戻しが不要になってから、
+運用者の承認を得て対象snapshotだけを削除する。切り戻した場合は旧datasetにsnapshotが残るので、
+復旧記録を確認し、そのdatasetを対象に処理する。
+
+**pve1（root、改名成功時）**。
+
+```bash
+(
+  set -euo pipefail
+  snap="tank-gen2/data/apps@$(cat /root/homelab-190/snapshot)"
+  created=$(zfs get -Hp -o value creation "$snap")
+  test "$(( $(date +%s) - created ))" -ge "$(( 14 * 86400 ))"
+  zfs list -t snapshot "$snap"
+  zfs destroy "$snap"
+)
+```

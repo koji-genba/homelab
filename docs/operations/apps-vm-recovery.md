@@ -78,7 +78,7 @@ qm guest exec 901 -- /usr/bin/docker ps --format '{{.Names}}'
 | --- | --- |
 | 2026-09-06: VMID 112、7 projects / NFS 7 mount | destroyからの再構築、受入12項目とユーザー受入が合格。[実証記録](../archive/implementation-status.md#phase-3-再構築性の証明2026-09-06全項目合格) |
 | 2026-09-25: VMID 101、7 projects / NFS 8 mount | 再構築、内部/外部DNS、7 FQDNのHTTPS/TLSまで確認。アプリ操作・SMB・通知は再受入していない。[実施記録](../archive/next-session.md#実施済み)・[残る受入](../archive/next-session.md#引き続き必要なこと) |
-| 現行定義: VMID 101、12 projects / 13 services、NFS 9 mount | Apps VM自身のtailnet参加を含む通し再構築は未検証。個別の追加・運用確認は、以下の各運用文書を参照 |
+| 現行定義: VMID 101、12 projects / 13 services、NFS 11 mount | Apps VM自身のtailnet参加を含む通し再構築は未検証。個別の追加・運用確認は、以下の各運用文書を参照 |
 
 2026-10-25に運用者は現行構成の通し再構築の実証を見送り、未実証のriskを受け入れた。
 再実証は未実施。普段の更新では行わず、[実証し直す契機](#通し再構築を実証し直す契機)に従う。
@@ -431,8 +431,8 @@ vzdumpからの復元ができない場合は、以下の手順でrepoから再�
    | --- | --- | --- |
    | 初回Ansible | `application_cutover_confirmed: false`。`network_migration_complete: true`、legacy系flagは`false` | NFSはread-only、アプリ・reconcile・dead-manは停止の状態で始める。新規VMはpackage/daemon準備後、tailnet未登録の`not Running`で停止する |
    | tailnet登録 | [再登録手順](apps-vm-tailnet.md#現在の手順apps-vmを再構築再登録するとき)で旧device削除、手動登録 | `100.86.147.127`へ再固定し、実値と`apps_tailnet_ip`の一致、`tag:apps`、key expiry無効を確認。exampleのIPは例示値なので実値に合わせ、`internal_records_use_tailnet_ip: true`にする |
-   | NFS / writer確認 | [NFS export契約](nfs-export.md)と`nfs_mounts`の9 mount、marker・既存データを照合 | 復旧対象データの他writerが停止済みであることを確認する |
-   | 再実行 | 上記の確認後に`application_cutover_confirmed: true`でAnsibleを再実行 | storage roleとmount guardの検査後、secretを配置しアプリとtimerを起動。`stashpad-media`はroのまま、他8 mountはrw |
+   | NFS / writer確認 | [NFS export契約](nfs-export.md)と`nfs_mounts`の11 mount、marker・既存データを照合 | 復旧対象データの他writerが停止済みであることを確認する |
+   | 再実行 | 上記の確認後に`application_cutover_confirmed: true`でAnsibleを再実行 | storage roleとmount guardの検査後、secretを配置しアプリとtimerを起動。`stashpad-media`はroのまま、他10 mountはrw |
 
    管理端末とVM checkoutの版を[本フロー冒頭の前提](#復旧フロー)に揃える。
    既存cloneの更新が必要な場合は[通常のreconcile](application-lifecycle.md#通常のreconcile)を確認する。
@@ -445,15 +445,13 @@ vzdumpからの復元ができない場合は、以下の手順でrepoから再�
 
 ## 通し再構築を実証し直す契機
 
-再実証は[issue #142](https://github.com/koji-genba/homelab/issues/142)で追跡する。
+2026-12-19の運用者判断により、通し再構築の再実証は次の場合に行う。[issue #142](https://github.com/koji-genba/homelab/issues/142)
 
-普段の更新（projectの追加・設定変更・imageのdigest更新）ごとには通し再構築を行わない。
-次のように復旧経路の前提が変わるときに、実証し直す範囲と方法を決める。
-
-- Apps VMの起動経路の変更: Terraformの`apps-vm` root、Ansibleのbase / storage / network / tailscale / secrets roleの中身や`site.yml`の順序
-- NFS mountの追加・変更（project追加に伴う場合も含む）
-- tailnet参加手順の変更
 - Debianのメジャー更新（次はDebian 14）、Proxmoxのメジャー更新
+- VMの起動経路の大きな変更（TerraformによるVM作成、bootstrapのrole順序、tailnet参加やNFSを含む起動依存関係など）
+
+個々のNFS mountの追加・変更は対象mountと利用サービスを確認する。[#190のexport改名](nfs-export.md#issue-190)では、
+4 mountのsource・marker、利用アプリと監視を検証し、Apps VMを1回再起動してfstabからの復旧を確認する。
 
 | 実証方法 | 手間と得られる確度 |
 | --- | --- |
@@ -476,8 +474,9 @@ vzdumpからの復元ができない場合は、以下の手順でrepoから再�
 取得方針は[issue #185](https://github.com/koji-genba/homelab/issues/185)で扱う。
 `state-backup`と利用中のdataset/dataは引き続き保護する。
 
-同記録で保護対象とされた`tank-gen2/data/k8s-volumes`とSillyTavern、stashPad prod/stagingの3 directoryに加え、
-現在はOpen WebUIのdirectoryも保護する。正となるserver pathは
+保護対象は`tank-gen2/data/apps`とSillyTavern、stashPad prod/staging、Open WebUIの4 directoryである。
+2026-12-19に決定した[#190の改名](nfs-export.md#issue-190)では、rename直前にNFSデータのZFS snapshotを取る。
+VM 101の週次vzdumpはVM側の復元に使う。正となるserver pathは
 `files/infrastructure/ansible/apps/group_vars/apps.yml`の`nfs_mounts`にある
 `sillytavern-data`、`stashpad-prod-data`、`stashpad-staging-data`、`open-webui-data`の`export`で確認する。
 これらを利用中のdataset/dataとして扱い、旧構成名を理由に削除しない。他の現役NFS dataも保護する。
@@ -499,11 +498,11 @@ VM boot成功やcontainerがhealthyになっただけでは復旧完了とはみ
 | 対象 | 完了条件 |
 | --- | --- |
 | 宣言・稼働状態 | 現行12 projects / 13 servicesすべてが稼働し、image digestがGit宣言と一致。管理端末・VM checkout・Ansible描画物の版が整合し、reconcileとdead-man timerが動作する |
-| NFS・既存データ | 9 mountのsource・mode・markerが宣言どおりで、writerが競合しない。stashPad prod/stagingの操作とmetadata分離、SillyTavernの会話・設定保存、Open WebUIの既存user・chat履歴とDGX経由のchatを確認する |
+| NFS・既存データ | 11 mountのsource・mode・markerが宣言どおりで、writerが競合しない。stashPad prod/stagingの操作とmetadata分離、SillyTavernの会話・設定保存、Open WebUIの既存user・chat履歴とDGX経由のchatを確認する |
 | LAN / tailnet | 両経路でDNSの通常解決・内部rewrite・block/allowlist、全公開FQDNのHTTPS/TLS・認証、既存userによるSMB全shareのread/writeを確認。tailnet IPの固定・direct到達とNFSがeth0を通ること、許可外networkからの遮断も確認する |
 | 追加機能・外部依存 | SearXNG検索・MCP呼出し・Open WebUIの検索連携、sparkDashの2台再登録・fingerprint照合・登録後再起動、Homepageの画面・リンク、hf-downloaderの管理者作成・Enqueue・排他・保存先・任意tokenを各runbookで確認。ElastiFlow等の外部upstreamは別途復旧し、Caddy経由の到達を確認する |
 | 通知 | Gatusの障害・復旧Discord通知、Healthchecks.ioのdead-man断・復帰を確認。project内の一部service（MCP等）だけの停止もdead-manが検出することを確認する |
-| 再起動・起動拒否 | reboot後に9 mountと全serviceが自動復旧する。mount欠落・不正なsource/mode・marker異常時はアプリ起動を拒否し、空のbind sourceへ書き込まない |
+| 再起動・起動拒否 | reboot後に11 mountと全serviceが自動復旧する。mount欠落・不正なsource/mode・marker異常時はアプリ起動を拒否し、空のbind sourceへ書き込まない |
 
 履歴・ログ等の復元は[VM内named volumeの復旧範囲](#vm内named-volumeの復旧範囲)に従う。
 以下は過去の確認記録であり、現行構成の通し受入完了を示すものではない。
