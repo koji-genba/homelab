@@ -24,4 +24,4 @@ ADR は採用時点の判断を固定するもので、前提が変わった場�
 | [0016](0016-terraform-state-sync-lock.md) | 採用。repo実装済み、実端末間運用・ruleset反映は未検証 | 暗号化GitブランチをTerraform stateの正本に格上げし、同期・refロック・失敗時backupを導入する |
 | [0017](0017-operator-defaults.md) | 採用、実機移行は未検証 | operator認証情報とTerraform入力の既定値 |
 | [0018](0018-runner-omp.md) | 採用。repo実装済み、実機は未検証 | dsh を omp に置き換え、Runner VM を隔離境界として DGX 推論を利用する |
-| [0019](0019-authelia.md) | 採用。基盤・ゲート・OIDCをrepo実装、本番・パスキー登録は未検証 | Autheliaとone_factor、アプリ別SSO、週次vzdumpと固定OIDC subject |
+| [0019](0019-authelia.md) | 採用。基盤は本番反映済み、ゲート・OIDCはrepo実装で本番の動作は未検証 | Autheliaとone_factor、アプリ別SSO、週次vzdumpと固定OIDC subject |

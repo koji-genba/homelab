@@ -642,6 +642,19 @@ Autheliaのユーザー名を変えると別の利用者になる。改名と再
 libpve-access-control 9.0.3・9.1.0・9.2.1・9.2.6を入れたコンテナで、realmの作成、再実行の`changed=0`、keyの更新を確認した。
 9.2.6ではcheck mode、型違いでの停止と、APIでのログインも確認した。**実機への反映とGUIからのログインは未検証。**
 
+### OIDCをやめるときの片付け
+
+repoのrevertでは、pve1のrealm `authelia`、user `<Autheliaのユーザー名>@authelia`、`/`の`Administrator` ACL、
+`/etc/hosts`の`auth.kojigenba-srv.com`の行が残る。残っていても`root@pam`に影響はなく、realmでのログインが失敗するだけである。
+消す場合は、`root@pam`でログインできることを確かめ、pve1で次の順に実行する（未検証）。
+
+```sh
+pveum acl delete / --users '<Autheliaのユーザー名>@authelia' --roles Administrator
+pveum user delete '<Autheliaのユーザー名>@authelia'
+pveum realm delete authelia
+sed -i '/^192\.168\.10\.101 auth\.kojigenba-srv\.com$/d' /etc/hosts
+```
+
 ## VM群の復旧
 
 VMごとの再構築性とbackupの方針は[現行アーキテクチャ](../architecture/target-state.md#再構築性とbackupの方針)を参照する。

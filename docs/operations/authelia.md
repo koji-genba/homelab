@@ -1,6 +1,6 @@
 # Authelia運用
 
-- 状態: 基盤・Caddyゲート・OIDC clientをrepoに実装。ゲートとOIDCの本番反映、実デバイスのパスキー登録は未検証
+- 状態: 基盤は2026-12-22に本番反映し、固定subjectの登録と実デバイスのパスキー登録・ログインを確認済み。Caddyゲート・OIDC clientはrepoに実装し、本番の動作は未検証
 - 対象: `authelia` project、`https://auth.kojigenba-srv.com`
 - 判断: [ADR-0019](../adr/0019-authelia.md)。反映の境界は[アプリのライフサイクル](application-lifecycle.md)
 
@@ -35,7 +35,7 @@ edgeの`env_file`が配布済みの`ADGUARD_BASIC_AUTH`と`SILLYTAVERN_BASIC_AUT
 
 ## 初回反映
 
-以下の本番手順は未検証。apply、VM操作、rollbackには明示承認が必要。
+基盤は2026-12-22に本番反映した。digest gateで停止した場合の再作成とrollbackは未検証。apply、VM操作、rollbackには明示承認が必要。
 以下は基盤の初回導入手順。**ゲート設定を含まないPR #310の版を先に反映し、
 そのansible-apply完了とAuthelia起動・Basic注入値の配布を確認してからゲートをmergeする。**
 ゲート導入後の変更を使って、apply前の既存サイト継続を前提にしない。
@@ -54,7 +54,7 @@ edgeの`env_file`が配布済みの`ADGUARD_BASIC_AUTH`と`SILLYTAVERN_BASIC_AUT
    checkout更新前のapplyがdigest gateで停止すると、secret/envのchangedは既に消費され、
    再実行では変更なしと判定されて全projectが再作成されない場合がある。
    checkout更新とapplyの成功後に、`sudo env HOMELAB_FORCE_RECREATE=true /usr/local/sbin/homelab-compose-up all`を実行する。
-   詳細は[SearXNGの初回反映](searxng.md#初回反映)も参照する。
+   詳細は[SearXNGの初回反映](searxng.md#初回反映手順)も参照する。
    pre_tasksで復号・必須鍵・PEM・UUID・client digestの形式と平文との一致を検査する。
    不足時は`Stop before changing services when Authelia secrets are missing or invalid`で
    `Missing or invalid Authelia/OIDC/AdGuard runtime keys...`と停止する。
@@ -100,7 +100,7 @@ gate・Open WebUI設定はComposeのreconcileで反映できる。
 
 ## パスキー登録
 
-以下の実デバイス操作は未検証。信頼した端末から
+実デバイスのパスキー登録とログインは本番で確認した（2026-12-22）。信頼した端末から
 `https://auth.kojigenba-srv.com/settings/two-factor-authentication`を直接開き、パスワードでログインして登録する。
 4.39.28はtwo_factor policyがないと登録手段を返さないため、DNS/siteのない未使用名にtwo_factorルールを置く。
 TOTPは無効にする。authのトップを直接開いてログインすると2要素目の画面で止まるが、ログイン自体は成立しており、one_factorのゲートとOIDC clientには影響しない。
@@ -127,7 +127,7 @@ remember meは30日。4.39.28の標準パスキーUIは、remember meが有効�
 
 ## 固定OIDC subjectの登録
 
-初回・DB再作成後に行う。以下はローカルのダミーDBで確認したCLIを使うが、本番手順は未検証。
+初回・DB再作成後に行う。初回の登録は本番で確認した（2026-12-22）。DB再作成後の登録と`export`での照合は未検証。
 実際のusernameを`<username>`へ指定する。UUIDはSOPSから配布済みのfileを読む。
 
 ```sh
@@ -165,6 +165,7 @@ pairwise等でsectorを変える場合は、このUUIDだけで同一subを保�
 ### OIDCの反映
 
 1. 固定subjectが登録済みであることを確認する。先にOIDCでログインすると、別のsubjectが自動で作られる。
+   照合に使う`storage user identifiers export`は[固定OIDC subjectの登録](#固定oidc-subjectの登録)を参照する。
 2. mergeするとreconcileが`authelia`と`open-webui`を再作成する。Autheliaの全sessionが切れ、
    起動までの間は12のゲートが502になる。
 3. 次のコマンドで`https://auth.kojigenba-srv.com`が返ることを確認し、Open WebUIへのログインを試す。
@@ -177,6 +178,16 @@ pairwise等でsectorを変える場合は、このUUIDだけで同一subを保�
 
 Autheliaが起動しなければ、[共通手順](application-lifecycle.md#rollbackと再開)で`authelia`をOIDC追加前のcommitへ戻す。
 その間も、Open WebUI、Proxmox（`root@pam`）、Hermes（basic）は従来のログインを使える。
+HermesへOIDCでログイン済みのブラウザは、[`/login`を直接開く](hermes-agent.md#authelia-でのログインoidc)。
+
+### OIDCをやめるとき
+
+OIDCを追加した変更のrevertをmergeすると、AutheliaとOpen WebUIはreconcileで戻る。
+Open WebUIの既存のログイン・パスワード・chatは残る。
+HermesはrevertをmergeしたmainからAgentのapply（`make ansible-apply-agent`）を流すまでOIDC設定が残り、
+OIDCでログイン済みのブラウザは[503になる](hermes-agent.md#authelia-でのログインoidc)。
+pve1のrealmなどはrevertでは消えないので、[pve1の片付け](proxmox-host-recovery.md#oidcをやめるときの片付け)を行う。
+この手順は未検証。
 
 ### client secretの交換
 
@@ -244,6 +255,7 @@ storage encryption keyも同じものを保持する。復元は停止中にdire
 
 ゲート対象はAuthelia停止時に502でfail closedとなり、再起動すると全sessionが失効する。
 Open WebUI、Hermes、mcp-searxngは対話ゲートを持たないため、それぞれの既存認証・到達制限を使える。
+HermesへOIDCでログイン済みのブラウザは、[`/login`を直接開いて](hermes-agent.md#authelia-でのログインoidc)basicで入る。
 Open WebUIのパスワードログインを止めた後の入り方は[Open WebUIの復旧](open-webui.md#autheliaが使えないとき)を参照する。
 SSH、ProxmoxのLAN IP `https://192.168.10.11:8006/`と`root@pam`、Terraform API tokenはIdPへ依存しない。
 AdGuardは内蔵usersを残し、ElastiFlowはLANの`:5601`経路を残す。
@@ -353,7 +365,8 @@ one_factorでの認可、同意の記憶、client secret、PKCE、token、`admin
 設定が読むsecret fileとAnsibleが配るfileの一致も検査し、綴り違いや配布漏れをCIで止める。
 2026-12-23に仮想認証器付きのブラウザで、3 clientともパスワードとパスキーのどちらでも
 2要素目を求められずに戻り先まで進むことを確認した。
-本番への通し適用、パスキー実デバイス登録、週次backupからの復元、本番でのOIDCログインは未検証。
+2026-12-22に基盤を本番反映し、固定subjectの登録と実デバイスのパスキー登録・ログインを確認した。
+ゲートとOIDCを含む本番への通し適用、週次backupからの復元、本番でのOIDCログインは未検証。
 
 `make caddy-gate-check`は実Caddyfileのsiteを使い、ローカルCAと2つのLAN upstreamだけを差し替える。
 実Authelia設定と実Dagu image、記録用ダミーupstreamを一度起動し、adapt後の全16 siteとupstreamの完全一致、

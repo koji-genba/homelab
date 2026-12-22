@@ -1,7 +1,7 @@
 # ADR-0019: AutheliaでWeb UIのログインをまとめる
 
 - 日付: 2026-12-22
-- 状態: 採用。基盤・ゲート・OIDC clientをrepoに実装。本番反映・実機パスキー登録は未検証
+- 状態: 採用。基盤は2026-12-22に本番反映し、実機のパスキー登録も確認済み。ゲート・OIDC clientはrepoに実装し、本番の動作は未検証
 - 関連: [#118](https://github.com/koji-genba/homelab/issues/118)、[ADR-0002](0002-iac-and-deployment-boundaries.md)、[運用手順](../operations/authelia.md)
 
 ## 背景

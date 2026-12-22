@@ -424,9 +424,10 @@ sudo /usr/local/sbin/homelab-agent-compose-up config   # 静的検証のみ
 
 個別操作はhelperと同じcompose引数で行う。`down`はcontainerとnetworkを消すだけで、bind mount先の
 `/srv/agent`配下のデータは消さないが、通常の停止には`stop`を使う。
+env fileはrootしか読めないため、`sudo`を付ける。
 
 ```sh
-docker compose --project-name agent \
+sudo docker compose --project-name agent \
   --env-file /etc/homelab/agent/compose.env \
   --env-file /etc/homelab/secrets/memory-db.env \
   --file /opt/homelab-agent/compose.yaml stop
@@ -690,7 +691,10 @@ make secrets-decrypt-check-agent
 - `offline_access` は要求しない。Authelia は同意の記憶を保存せず、ログインのたびに同意画面を出す（v0.23.4 と Authelia 4.39.28 で実測）。
 - Authelia や Hermes を再起動・再作成しても、発行済みのセッションは残る。
 - Authelia の停止中は、Hermes が discovery を最後に取得してから1時間で OIDC のセッションが503になる。停止中に Hermes を
-  再作成すると直ちに503になる。Authelia が戻れば、ログインし直さずに使える。basic はその間も使える。
+  再起動・再作成すると直ちに503になる。Authelia が戻れば、ログインし直さずに使える。basic はその間も使える。
+- **OIDC でログイン済みのブラウザは、503の間 basic のログイン画面へ自動では移らない。** `/` は
+  `{"detail":"Auth provider 'self-hosted' unreachable"}` を返す。<https://hermes.kojigenba-srv.com/login> を直接開くと
+  basic で入れる（Hermes の再起動後の動作を、ローカルの実 image で確認）。
 - **Authelia で利用者を無効にしても、発行済みのセッションは期限まで使える。** Webapp のログアウトもそのブラウザの cookie を
   消すだけで、ID token は失効しない。盗難や漏えいが疑われるときは[セッションの失効](#セッションの失効)を行う。
 - `/api/status` は認証不要のままで、Gatus・Homepage の監視は変わらない。Runner の SSH、CDP、cron、Discord はこのログインを通らない。
@@ -706,7 +710,7 @@ Authelia へ loopback の redirect URI を足す必要はない。provider が2�
 ブラウザは、Agent VM で次を実行すると OIDC・basic とも全員が直ちにログアウトする。Desktop は切れない。
 
 ```sh
-docker compose --project-name agent \
+sudo docker compose --project-name agent \
   --env-file /etc/homelab/agent/compose.env \
   --env-file /etc/homelab/secrets/memory-db.env \
   --file /opt/homelab-agent/compose.yaml exec -u 10000:10000 hermes hermes webapp --sign-out
@@ -715,9 +719,9 @@ docker compose --project-name agent \
 Desktop を切るには、渡した token の記録を消す。Hermes は記録を起動時から保持し、書き戻すこともあるため、必ず止めてから消す。
 実行中の会話は中断する。
 
-1. 上と同じ compose 引数で、末尾を `stop hermes cdp-tunnel` にして止める。
+1. 上と同じ `sudo docker compose` の引数で、末尾を `stop hermes cdp-tunnel` にして止める。
 2. `sudo rm /srv/agent/hermes/webapp/native-sign-in-tokens.json`
-3. 末尾を `up -d --no-deps --force-recreate --wait --wait-timeout 600 hermes cdp-tunnel` にして起動する。
+3. 同じく `sudo docker compose` の末尾を `up -d --no-deps --force-recreate --wait --wait-timeout 600 hermes cdp-tunnel` にして起動する。
 
 どちらも、先に Authelia で利用者を無効にするか資格情報を替えないと、同じ相手がログインし直せる。
 Authelia の署名鍵を替えても OIDC のセッションは切れるが、全 client に影響し、Hermes には再作成するか最長1時間たつまで効かない。
