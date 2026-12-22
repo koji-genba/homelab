@@ -97,7 +97,7 @@ client secretは`${SECRETS_DIR}/open-webui.env`から読む。Authelia側の設�
 - 反映はmerge後のreconcileだけで済む。`open-webui.env`は配布済みなので、追加のapplyは要らない。
 
 ローカルの0.11.4で、既存adminへの結合（同じuser ID・role・chat）を、パスワードとパスキーの両方で確認した。
-**本番でのログインは未検証。**
+2026-12-23に本番でのログインを利用者が確認した。
 
 ### パスワードログインを止める
 

@@ -640,7 +640,7 @@ Autheliaのユーザー名を変えると別の利用者になる。改名と再
 `no such user`はuserの不足、`Failed to contact token endpoint`はclient keyの不一致かAutheliaへの到達を疑う。
 
 libpve-access-control 9.0.3・9.1.0・9.2.1・9.2.6を入れたコンテナで、realmの作成、再実行の`changed=0`、keyの更新を確認した。
-9.2.6ではcheck mode、型違いでの停止と、APIでのログインも確認した。**実機への反映とGUIからのログインは未検証。**
+9.2.6ではcheck mode、型違いでの停止と、APIでのログインも確認した。2026-12-23にpve1へ適用し（`changed=4 failed=0`）、realmの作成とGUIからのログインを確認した。
 
 ### OIDCをやめるときの片付け
 

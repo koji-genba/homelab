@@ -703,7 +703,7 @@ make secrets-decrypt-check-agent
 
 **Hermes Desktop** は外部ブラウザで Authelia へ進み、Hermes が発行した code を `127.0.0.1` で受け取る。
 Authelia へ loopback の redirect URI を足す必要はない。provider が2つあるので選択画面が出る。
-`native_pkce` を知らない古い Desktop は埋め込みウィンドウのログインになる。HTTP での模擬は成功したが、**実際の Desktop アプリでの接続は未検証**。
+`native_pkce` を知らない古い Desktop は埋め込みウィンドウのログインになる。2026-12-23に本番で Desktop のログインを利用者が確認した。
 
 #### セッションの失効
 
@@ -996,6 +996,7 @@ secret bundleの復号確認は別枠で`make secrets-decrypt-check-agent`（ide
 | 2026-11-24 12:54 JST | 運用者 | main `2da2b35`から`make ansible-apply-agent`（並列度を1へ戻す） | agent-vm changed=2（`compose.env`、Hindsight再作成）、runner-vm changed=0、failed=0。実機のretain / consolidation / LLMの並列度が1であることを確認、健康確認all checks passed。staging用のJSONLと`compose.env.pre-trial`は削除 |
 | 2026-12-19 JST | 運用者（Claude Code が実行） | 非同期タスクが全件completedであることを確認後、main `1144a2f`から`make ansible-apply-agent`（#289/#290 TEI cpu-1.10.1、reranker `928fa3bf…`） | agent-vm changed=3（Compose定義、`compose.env`、stack再起動でembedding・rerankerのみ再作成）、runner-vm changed=0、failed=0。健康確認all checks passed。続けて同じmainから再度実行し、agent-vm・runner-vm ともchanged=0。メモリと待ち時間は「サービスの資源上限」「ORT rerankerのbuild・一致検査」節を参照 |
 | 2026-11-24 23:54 JST | 運用者 | main `ca209c3`から`make ansible-apply-agent`（#250 dshをomp 19.1.0へ置き換え、思考レベルの既定をhigh） | agent-vm changed=5（`runner-omp`の配布、`runner-dsh`の削除、Hermes/CDP tunnel再作成）、runner-vm changed=10（npm ci、`/usr/local/bin/omp`、`~/.omp/agent/`の設定、`/usr/local/bin/dsh`と`cordis.patch.yml`の削除）、failed=0。`hermes-runner`の`bash -c`・`bash -lc`で`omp/19.1.0`、`defaultThinkingLevel`が`high`、DGXの`glm-5.3-flash`が`low,medium,high,max`を持つことを確認。短い質問への応答は4秒・rc=0で、JSON出力は`stopReason: stop`。Hermesから`runner-omp`で起動できることを運用者が確認。`~/.dsh`の旧セッションは残置。再applyのchanged=0と`agent-job`での再開は未確認 |
+| 2026-12-23 | 運用者 | `make ansible-apply-agent`（[Authelia の OIDC ログイン](#authelia-でのログインoidc)） | agent changed=5、runner changed=0、failed=0。Hermes と cdp-tunnel の再作成は1回。Webapp と Desktop のログインを利用者が確認 |
 
 ## ファイルの受け渡し（issue #194、2026-11-05反映済み）
 

@@ -64,4 +64,4 @@ Desktop が使う `/api/status` と WebSocket を外側のゲートで止めな�
 到達制限、terminal の403、`trusted_proxies` は変えない。
 OIDC のセッションは ID token の期限で決まるため、ログインから30日とし、basic に近い使い勝手にする。
 Authelia で利用者を無効にしても発行済みのセッションは切れないため、失効は Hermes 側で行う。
-設定、失効と反映の手順は[運用手順](../operations/hermes-agent.md#authelia-でのログインoidc)を参照する。本番での OIDC ログインは未検証。
+設定、失効と反映の手順は[運用手順](../operations/hermes-agent.md#authelia-でのログインoidc)を参照する。2026-12-23に本番で Webapp と Desktop のログインを確認した。

@@ -56,9 +56,7 @@ Open WebUI・Proxmox・HermesはOIDC clientとしてログインに使う（[cli
 Open WebUIはclient secretを`${SECRETS_DIR}/open-webui.env`から読む。
 AdGuardとSillyTavernは内蔵Basic認証を残し、ゲート通過後にCaddyがBasicを注入する。sparkDashのBearerはそのまま維持する。
 配布済みedge.envをenv_fileで読むためComposeのenvironment追加は不要。
-旧`GATUS_BASIC_AUTH_*`は残したまま参照せず、空のBasic注入envでもCaddy設定は有効である。
-基盤PR #310のansible-apply後にゲートをmergeする。追加applyは不要で、reconcileの再作成対象は
-`authelia`・`edge`・`hf-downloader`だけとなる。
+空のBasic注入envでもCaddy設定は有効である。ゲートの変更はreconcileで反映でき、追加applyは不要である。
 SillyTavernの単一ユーザーデータは維持する。
 Caddyのauth siteはtrusted以外の送信元にはOIDC公開endpointだけを許可する。同じnetworkからAutheliaへの直接到達は防がず、
 その経路でもログインは必要である。edgeに追加の必須envはない。

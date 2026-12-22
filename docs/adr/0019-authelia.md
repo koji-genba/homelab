@@ -1,7 +1,7 @@
 # ADR-0019: AutheliaでWeb UIのログインをまとめる
 
 - 日付: 2026-12-22
-- 状態: 採用。基盤は2026-12-22に本番反映し、実機のパスキー登録も確認済み。ゲート・OIDC clientはrepoに実装し、本番の動作は未検証
+- 状態: 採用。基盤は2026-12-22に本番反映し、実機のパスキー登録も確認済み。ゲート・OIDC clientは2026-12-23に本番反映し、ログインを確認済み
 - 関連: [#118](https://github.com/koji-genba/homelab/issues/118)、[ADR-0002](0002-iac-and-deployment-boundaries.md)、[運用手順](../operations/authelia.md)
 
 ## 背景
@@ -90,8 +90,9 @@ OIDC subjectは固定UUIDv4を保存し、初回・DB再作成時に`storage use
 ## 検証の境界
 
 ローカルDockerで設定validate、パスワードログイン、非rootのvolume書込み、DB識別子の再起動後の保持と
-session失効を確認した。WebAuthnの実デバイス登録、実機への適用、vzdumpからのAuthelia復旧、
-各アプリのOIDC、本番ゲート後の操作、実アプリの長時間WebSocket・SSEは未検証である。
+session失効を確認した。2026-12-22に基盤、2026-12-23にゲートとOIDCを本番へ反映し、
+実デバイスのパスキー登録と各アプリのログインを確認した。vzdumpからのAuthelia復旧、
+実アプリの長時間WebSocket・SSEは未検証である。残る項目は[運用手順](../operations/authelia.md#ローカル検証と残る確認)に記す。
 
 ## 2026-12-23 ゲート実装の補足
 

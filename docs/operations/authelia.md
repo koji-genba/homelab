@@ -1,6 +1,6 @@
 # Authelia運用
 
-- 状態: 基盤は2026-12-22に本番反映し、固定subjectの登録と実デバイスのパスキー登録・ログインを確認済み。Caddyゲート・OIDC clientはrepoに実装し、本番の動作は未検証
+- 状態: 基盤は2026-12-22に本番反映し、固定subjectの登録と実デバイスのパスキー登録・ログインを確認済み。Caddyゲート・OIDC clientは2026-12-23に本番反映し、ログインを確認済み。未検証の項目は[残る確認](#ローカル検証と残る確認)
 - 対象: `authelia` project、`https://auth.kojigenba-srv.com`
 - 判断: [ADR-0019](../adr/0019-authelia.md)。反映の境界は[アプリのライフサイクル](application-lifecycle.md)
 
@@ -31,26 +31,17 @@ Caddyのauth siteはLAN/tailnetの既存trusted networksから全pathを許可�
 これはCaddy経由の制限であり、同じ`homelab_frontend`のcontainerから`authelia:9091`への直接到達は防がない。
 直接接続でもログインは必要である。OIDCの公開endpointでは、discovery/JWKSは公開情報、token等はclient認証やtokenの検証を使う。
 edgeの`env_file`が配布済みの`ADGUARD_BASIC_AUTH`と`SILLYTAVERN_BASIC_AUTH`を読むため、
-`edge/compose.yaml`のenvironment追加は不要。旧`GATUS_BASIC_AUTH_*`は未使用のまま残しても影響しない。
+`edge/compose.yaml`のenvironment追加は不要。
 
 ## 初回反映
 
-基盤は2026-12-22に本番反映した。digest gateで停止した場合の再作成とrollbackは未検証。apply、VM操作、rollbackには明示承認が必要。
-以下は基盤の初回導入手順。**ゲート設定を含まないPR #310の版を先に反映し、
-そのansible-apply完了とAuthelia起動・Basic注入値の配布を確認してからゲートをmergeする。**
-ゲート導入後の変更を使って、apply前の既存サイト継続を前提にしない。
+基盤は2026-12-22、ゲートとOIDCは2026-12-23に本番反映した。digest gateで停止した場合の再作成とrollbackは未検証。
+apply、VM操作、rollbackには明示承認が必要。以下は再構築時の順序である。
 
-1. [secret inventory](../../files/infrastructure/secrets/runtime.yaml.example)の新しい鍵を管理端末で準備する。
+1. [secret inventory](../../files/infrastructure/secrets/runtime.yaml.example)の鍵を管理端末で揃える。
    暗号化bundleの編集は[secret手順](../../files/infrastructure/secrets/README.md)に従う。
-   この実装作業では本番bundleを開かず、更新していない。
-2. PRをmergeし、既存の15分reconcileでVM checkoutが進むのを確認する。
-   古いhelperはAutheliaを知らないので、この段階では起動しない。
-   edge・Homepage・monitoringは従来のsecret/envで再作成できる。edgeには新しい必須envやsecret mountを足していない。
-   Caddyは設定検証時に未起動upstreamの名前解決を要求しない。既存サイトの経路は維持する。
-   authへの接続は起動まで502、GatusのAuthelia項目はdown、Homepageのprobeも失敗し得る。
-   これはPR #146の初回反映と同じく監視が先行する期間であり、早めに次へ進む。
-3. 同じ版の管理端末から`make ansible-apply`を実行する。VM側Git taskは`update: false`なので、
-   checkoutを先に進める必要がある。追加のNFS・pve1作業は不要。
+2. VM側checkoutと同じ版の管理端末から`make ansible-apply`を実行する。VM側Git taskは`update: false`なので、
+   古いcheckoutがある場合は先に進める必要がある。追加のNFS・pve1作業は不要。
    checkout更新前のapplyがdigest gateで停止すると、secret/envのchangedは既に消費され、
    再実行では変更なしと判定されて全projectが再作成されない場合がある。
    checkout更新とapplyの成功後に、`sudo env HOMELAB_FORCE_RECREATE=true /usr/local/sbin/homelab-compose-up all`を実行する。
@@ -59,12 +50,13 @@ edgeの`env_file`が配布済みの`ADGUARD_BASIC_AUTH`と`SILLYTAVERN_BASIC_AUT
    不足時は`Stop before changing services when Authelia secrets are missing or invalid`で
    `Missing or invalid Authelia/OIDC/AdGuard runtime keys...`と停止する。
    この検証はサービス停止・roleによるhost設定・secret配布より前にある。
-4. helper・DNS rewrite・secret・volume所有権が反映される。
+3. helper・DNS rewrite・secret・volume所有権が反映される。
    runtime変更で全13 projectsを再作成するため、DNS・SMB・実行中ジョブも短時間止まる。
    起動順はedge → dns → authelia → 残り、停止は逆順。起動していなければ
-   `sudo /usr/local/sbin/homelab-compose-up authelia`で確認する。
-5. `https://auth.kojigenba-srv.com`で管理者のパスワードログインを確認する。
-   次の固定subject登録とパスキー登録を行う。OIDC clientを有効にする前にsubjectを登録する。
+   `sudo /usr/local/sbin/homelab-compose-up authelia`で確認する。Autheliaが起動するまで12ゲートは502となる。
+4. `https://auth.kojigenba-srv.com`で管理者のパスワードログインを確認する。
+   次の固定subject登録とパスキー登録を行う。OIDCでログインする前にsubjectを登録し、
+   その後にpve1・Agentへ[OIDCの反映](#oidcの反映)を行う。
 
 ## 鍵の準備
 
@@ -166,7 +158,7 @@ pairwise等でsectorを変える場合は、このUUIDだけで同一subを保�
 
 1. 固定subjectが登録済みであることを確認する。先にOIDCでログインすると、別のsubjectが自動で作られる。
    照合に使う`storage user identifiers export`は[固定OIDC subjectの登録](#固定oidc-subjectの登録)を参照する。
-2. mergeするとreconcileが`authelia`と`open-webui`を再作成する。Autheliaの全sessionが切れ、
+2. `authelia`と`open-webui`の設定はreconcileで反映する。Autheliaの再作成で全sessionが切れ、
    起動までの間は12のゲートが502になる。
 3. 次のコマンドで`https://auth.kojigenba-srv.com`が返ることを確認し、Open WebUIへのログインを試す。
 
@@ -309,10 +301,9 @@ LAN/tailnetのみを前提とする。一般Internetから使う前提の記述�
 authへはsession cookieを維持する。sparkDashのBearerは維持し、dns/SillyTavernはクライアントの
 Authorizationを配布済みBasic値で必ず上書きする。
 
-PR #310のansible-apply後は追加applyなしで、通常の15分reconcileが`authelia`、`edge`、`hf-downloader`の順に
-この3 projectだけを再作成する。autheliaの再作成で既存のsessionは失効する。
+ゲートの変更は追加applyなしで、通常の15分reconcileで反映する。autheliaの再作成で既存のsessionは失効する。
 hf-downloader再作成では取得中ジョブが中断する。docsと検証ファイルの更新は再作成対象にならない。
-apply前に誤ってmergeしても空のBasic値は引用文字列なのでCaddyの起動は妨げない。
+空のBasic値は引用文字列なのでCaddyの起動は妨げない。
 Authelia未起動なら12ゲートは502。Autheliaだけ起動済みでBasic値が未配布なら、dnsとSillyTavernは
 認証後に不正なBasicとなりバックエンドの認証を通らない。他のsiteの設定・起動には影響しない。
 Daguは内部networkではnoneとなるため、backend直通できるcontainerは信頼する。
@@ -348,7 +339,8 @@ PWA manifestの制約:
 - stashPadは`index.html`の`<link rel="manifest">`に`crossorigin="use-credentials"`がなく、
   ブラウザがcookieなしで取得するためゲートで302となり、consoleにCORSエラーが出る。
   新しい端末へのアプリとしてのインストールは効かない見込みである。直す場所はstashPad本体で、
-  ゲートに例外は作らない。導入済みPWAとiOS/Android実機でのログインの戻りは未検証。
+  ゲートに例外は作らない。スマートフォンのブラウザからのログインは確認した（2026-12-23）。
+  導入済みPWAでのログインの戻りは未検証。
 - SearXNGも同じエラーが出るが、検索には影響しないので放置してよい。
 
 ## ローカル検証と残る確認
@@ -366,7 +358,11 @@ one_factorでの認可、同意の記憶、client secret、PKCE、token、`admin
 2026-12-23に仮想認証器付きのブラウザで、3 clientともパスワードとパスキーのどちらでも
 2要素目を求められずに戻り先まで進むことを確認した。
 2026-12-22に基盤を本番反映し、固定subjectの登録と実デバイスのパスキー登録・ログインを確認した。
-ゲートとOIDCを含む本番への通し適用、週次backupからの復元、本番でのOIDCログインは未検証。
+2026-12-23にゲートとOIDCを本番反映した。利用者が、未ログインの12 siteがauthへ移ること、
+1回のログインで各siteに入れること（スマートフォンのブラウザを含む）、AdGuard・SillyTavern・hf-downloader・
+Kibana・sparkDash・stashPadに問題がないこと、Open WebUI・Proxmox・Hermes Webapp・Hermes Desktopのログインを確認した。
+rollback、OIDCをやめる片付け、週次backupからのDB復元、鍵の交換、セッションの失効手順、導入済みPWA、
+長時間のWebSocket/SSE、停止時の緊急手順は未検証。
 
 `make caddy-gate-check`は実Caddyfileのsiteを使い、ローカルCAと2つのLAN upstreamだけを差し替える。
 実Authelia設定と実Dagu image、記録用ダミーupstreamを一度起動し、adapt後の全16 siteとupstreamの完全一致、
