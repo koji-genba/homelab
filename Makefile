@@ -346,6 +346,10 @@ authelia-config-check:
 	./scripts/tests/authelia-config-fixture.sh
 	$(TOOLBOX_RUN) env PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/authelia-secrets-fixture.py
 
+.PHONY: caddy-gate-check
+caddy-gate-check:
+	python3 scripts/tests/caddy-gate-check.py
+
 compose-reconcile-fixture:
 	./scripts/tests/compose-reconcile-fixture.sh
 

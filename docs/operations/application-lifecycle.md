@@ -86,14 +86,17 @@ GHCRへの公開後に得たdigestをComposeへ固定する。tagだけのCompos
 `files/services/images/dagu-hf/`だけの変更では再作成しない。Composeのdigestが変わらなければ
 取得を中断するだけになるためである。imageの公開後にComposeのdigestを更新するとreconcileが反映する。
 任意の`hf_downloader.token`を使う場合はapply前に既存SOPS bundleへ追加する。省略時も空fileを配置する。
-デプロイ直後に`/setup`でDagu管理者を作成する。詳細は[hf-downloader運用](hf-downloader.md)を参照する。
-Daguの状態はbackup対象外のローカルnamed volumeにあり、喪失時は管理者を作り直して取得を再投入する。
+Daguは`auth.mode: none`とAutheliaゲートを使い、`/setup`での管理者作成は不要。詳細は[hf-downloader運用](hf-downloader.md)を参照する。
+Daguの状態はbackup対象外のローカルnamed volumeにあり、喪失時は外側のAutheliaログインを確認し、取得を再投入する。
 モデル・データセット本体はai共有に置き、既存どおりsnapshot対象外・再取得可能として扱う。
 
 Autheliaは新規NFSを要しない。merge → 旧helperのreconcileでcheckout更新 → 新SOPS鍵を揃えて
 `make ansible-apply` → 固定subject・パスキー登録の順とする。apply前でもedgeは新secret/envなしで起動する。
 監視は起動までdownになり得る。pre_tasksのsecret検証をhostサービス変更より前に行い、不足時に停止する。
-詳細と未検証事項は[Authelia運用](authelia.md)を参照する。既存サイトのgateは未設定である。
+詳細と未検証事項は[Authelia運用](authelia.md)を参照する。
+ゲートのmergeは基盤PR #310のansible-apply後に行う。ゲート変更は`edge`・`hf-downloader`の
+reconcileだけで反映し、追加applyは不要。空のBasic envでもCaddyは起動するが、
+Authelia未起動時の12ゲートは502となる。復旧でDaguのゲートを外す場合はbuiltinへ同時に戻す。
 
 現在の定義は`edge dns authelia samba stashpad-prod stashpad-staging sillytavern open-webui searxng sparkdash hf-downloader homepage monitoring`の
 13 projects / 14 servicesで、停止順はその逆である。

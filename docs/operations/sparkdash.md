@@ -13,8 +13,8 @@ Apps VM上のsparkDashはDGX Sparkのremote monitorとして使う。Apps VMに�
 - imageは2.31.0の公開linux/amd64 imageをdigestで固定する。定義は
   `files/services/compose/sparkdash/compose.yaml`、project名は`homelab-sparkdash`
 - `BIND_HOST=0.0.0.0`、`PORT=5555`でDocker network内だけにlistenする。host portは公開しない
-- Caddyの`admin_networks`で信頼network/tailnetからの接続だけを許可する。アプリのBearer認証が
-  `Authorization`を使うため、Caddy Basic Authは追加しない
+- Caddyのtrusted networks制限とAutheliaのCookieSessionゲートを使う。アプリのBearer認証は
+  `Authorization`をそのまま渡して維持する。アプリへ渡すCookieから`authelia_session`だけを除く
 - `SPARKDASH_ALLOW_OPEN_REMOTE=0`を明示し、token未設定なら起動を拒否する。上流READMEの
   fail-closedという説明にかかわらず、コードのdefaultはopenというphase 1確認結果に基づく設定である
 - uid:gid `10001:10001`、`read_only: true`、`cap_drop: ALL`、`no-new-privileges`。
@@ -319,3 +319,10 @@ pause解除・pending再反映は[共通手順](application-lifecycle.md)に従�
 | 2026-10-11 | — | host key fingerprint照合 | containerのknown_hostsと各DGX自身のhost keyがすべて一致 |
 
 個人ID、token、秘密鍵、NodeIDはこの表に記録しない。
+
+## 外側ゲートの検証
+
+`make caddy-gate-check`で未ログインの遮断、ログイン後のBearer維持、identity偽装の除去、
+アプリCookieの保持を検査する。ダミーupstreamでstreamのSSE即時配信とWebSocketの
+upgrade・往復を確認する。実sparkDashのstreamと長時間接続・session失効時の切断は未検証。
+外側のログインはアプリのtoken入力を代替しない。

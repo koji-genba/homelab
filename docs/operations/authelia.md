@@ -1,6 +1,6 @@
 # Authelia運用
 
-- 状態: 基盤をrepoに実装。本番反映と実デバイスのパスキー登録は未検証
+- 状態: 基盤とCaddyゲートをrepoに実装。ゲートの本番反映と実デバイスのパスキー登録は未検証
 - 対象: `authelia` project、`https://auth.kojigenba-srv.com`
 - 判断: [ADR-0019](../adr/0019-authelia.md)。反映の境界は[アプリのライフサイクル](application-lifecycle.md)
 
@@ -25,18 +25,21 @@ sessionとstorage鍵は`AUTHELIA_*_FILE`で読む。OIDC鍵・digestも配布済
 `{{ secret "/run/secrets/authelia/oidc-jwks.pem" | mindent 10 "|" | msquote }}`などのtemplate filterで読む。
 providerはclient未定義でのvalidate失敗を避けるため、未設定とする。
 
-CaddyはLAN/tailnetの既存trusted networksから全pathを許可する。
+Caddyのauth siteはLAN/tailnetの既存trusted networksから全pathを許可する。
 それ以外の送信元にはCaddy経由でdiscovery 2種、`/jwks.json`、`/api/oidc/token`、`/api/oidc/userinfo`、
 `/api/oidc/introspection`、`/api/oidc/revocation`だけを許可し、それ以外は403にする。
 OIDCが無効な現在はdiscovery等が404、`/jwks.json`等がSPAのHTMLを返す場合があり、OIDC応答は利用できない。
 これはCaddy経由の制限であり、同じ`homelab_frontend`のcontainerから`authelia:9091`への直接到達は防がない。
 直接接続でもログインは必要である。OIDCの公開endpointでは、discovery/JWKSは公開情報、token等はclient認証やtokenの検証を使う。
-edgeに追加の必須envはない。
+edgeの`env_file`が配布済みの`ADGUARD_BASIC_AUTH`と`SILLYTAVERN_BASIC_AUTH`を読むため、
+`edge/compose.yaml`のenvironment追加は不要。旧`GATUS_BASIC_AUTH_*`は未使用のまま残しても影響しない。
 
 ## 初回反映
 
 以下の本番手順は未検証。apply、VM操作、rollbackには明示承認が必要。
-既存サイトのゲートは未設定で、従来の認証方式を維持する。
+以下は基盤の初回導入手順。**ゲート設定を含まないPR #310の版を先に反映し、
+そのansible-apply完了とAuthelia起動・Basic注入値の配布を確認してからゲートをmergeする。**
+ゲート導入後の変更を使って、apply前の既存サイト継続を前提にしない。
 
 1. [secret inventory](../../files/infrastructure/secrets/runtime.yaml.example)の新しい鍵を管理端末で準備する。
    暗号化bundleの編集は[secret手順](../../files/infrastructure/secrets/README.md)に従う。
@@ -89,7 +92,7 @@ AdGuardは既存inventoryにbcrypt hashしかなく、そこから平文を復�
 運用者が既存パスワードを確認し、確認できなければ新しい同一パスワードから平文とbcryptを更新する。
 管理端末の既存libcryptを用いてbcryptとの一致を配布前に検証する。Pythonのbcrypt/passlibやhtpasswdは不要である。
 Caddyへ配る`ADGUARD_BASIC_AUTH`は`username:password`のBase64で、秘密として扱う。
-CaddyのAuthorizationへの注入は未設定である。SillyTavernも既存のusername/passwordから
+ゲート通過後、CaddyがAuthorizationへ注入する。SillyTavernも既存のusername/passwordから
 `SILLYTAVERN_BASIC_AUTH`を作ってedge.envへ配布する。両アプリのusernameに`:`がある場合は拒否する。
 
 Proxmoxはpve1 root、Hermesはagent rootが配布先である。Appsへ不要な平文を置かず、
@@ -186,17 +189,58 @@ storage encryption keyも同じものを保持する。復元は停止中にdire
 
 ## IdP・Caddyが停止したとき
 
-既存サイトのゲートは未設定のため、既存のログインを利用できる。
-ゲートを有効にしたサイトはAuthelia停止時にfail closedとなる。
-SSH、ProxmoxのLAN IP `https://192.168.10.11:8006/`と`root@pam`、Terraform API tokenはIdPへ依存させない。
+ゲート対象はAuthelia停止時に502でfail closedとなり、再起動すると全sessionが失効する。
+Open WebUI、Hermes、mcp-searxngは対話ゲートを持たないため、それぞれの既存認証・到達制限を使える。
+SSH、ProxmoxのLAN IP `https://192.168.10.11:8006/`と`root@pam`、Terraform API tokenはIdPへ依存しない。
 AdGuardは内蔵usersを残し、ElastiFlowはLANの`:5601`経路を残す。
 
 SSHまたはProxmox consoleで`homelab-compose-up authelia` / `edge`とjournal・container logを確認する。
-Caddyが停止するとauthの画面も使えない。必要ならreconcileをpauseし、既知のcommitへedgeだけを
-[rollback](application-lifecycle.md)する。DBやsecretはrollbackされない。
-ゲートを外す場合も既知のCaddy設定へ戻し、任意のhost portを外部へ公開しない。これらの障害対応は本番で未検証。
+Caddyが停止するとauthの画面も使えない。以下の緊急復旧は本番で未検証であり、実行には明示承認が必要。
 
-Gatusは内部のhealthを監視し、ログイン・パスキー・外側のTLSの成功までは検査しない。
+1. [ライフサイクル手順](application-lifecycle.md)に従いreconcileをpauseする。
+   `homelab-app-reconcile.timer`を停止し、実行中のserviceが終わってから
+   `/var/lib/homelab/reconcile.paused`を作る。VMのCaddyfileを編集するだけでは次のreconcileで戻る。
+2. 基本はAutheliaを復旧する。必要なら以下の順で既知の正常設定へ戻す。
+   **hf-downloaderのnone設定を残したまま、ゲートだけを外してはならない。**
+   ゲート導入前へ戻す場合は、**先にhf-downloaderをbuiltinの既知の版へrollbackして認証を確認し、
+   次にedgeを同じ版へ戻す**。この順序でnoneがゲートなしになる時間を作らない。
+   旧管理者データは既存volumeに残るが、本番での逆切替は未検証。新規volumeなら管理者準備まで公開しない。
+3. 特定siteだけゲートを外す必要がある場合は、管理端末でreview可能な復旧設定を用意する。
+   `gated_app`のsiteは、trusted networksを保持する`admin_networks`への置換でゲートを外せる。
+   `dns`・`sillytavern`等の明示routeは対象の`import authelia_gate`を外し、同じ位置へ
+   `import clear_identity`と`import strip_authelia_cookie`を置く。trusted networksとBasic注入を保持する。
+   ただしHomepage・Gatus・SearXNG・Kibana・stashPadはアプリ独自のログインがないため、
+   必要最小限のsite・信頼端末に限定する。hf-downloaderはゲートを残すか、builtinへ同時に戻す。
+4. Caddyのvalidateと対象projectの再作成後、未許可送信元の403・アプリ認証・Cookieを確認する。
+   任意のhost portを外部へ公開しない。復旧設定をGitの正本にも反映し、正常なゲートを戻してからpauseを解除する。
+   DBやsecretは設定rollbackでは戻らない。
+
+## ゲートの反映と監視
+
+ゲートはhomepage、status、searxng、elastiflow、sparkdash、dns、hf-downloader、sillytavern、
+prod、staging、prod.stashpad、staging.stashpadの12 siteへ付け、すべてtrusted networks内だけ許可する。
+SillyTavernとstashPadのComposeはhost portなしで、[構成](../architecture/target-state.md)も
+LAN/tailnetのみを前提とする。一般Internetから使う前提の記述はない。
+`route`でRemote-User/Groups/Email/Name削除 → CookieSession専用forward_auth →
+`authelia_session`だけの除去 → アプリ転送の順を固定する。空になったCookie headerは削除し、
+他のcookieは残す。ゲート外のOpen WebUI・Hermes・mcp-searxngにもidentityとsession cookieの除去を行う。
+authへはsession cookieを維持する。sparkDashのBearerは維持し、dns/SillyTavernはクライアントの
+Authorizationを配布済みBasic値で必ず上書きする。
+
+PR #310のansible-apply後は追加applyなしで、通常の15分reconcileが`edge`と`hf-downloader`だけを再作成する。
+hf-downloader再作成では取得中ジョブが中断する。docsと検証ファイルの更新は再作成対象にならない。
+apply前に誤ってmergeしても空のBasic値は引用文字列なのでCaddyの起動は妨げない。
+Authelia未起動なら12ゲートは502。Autheliaだけ起動済みでBasic値が未配布なら、dnsとSillyTavernは
+認証後に不正なBasicとなりバックエンドの認証を通らない。他のsiteの設定・起動には影響しない。
+Daguは内部networkではnoneとなるため、backend直通できるcontainerは信頼する。
+
+Gatusのdns TLS probeはDocker aliasでCaddyへ接続し、証明書期限と200/302/403を許容する。
+Gatusはtrusted networks外なので通常403だが、TLSとlistenerの監視として有効であり、ログイン成功の保証ではない。
+healthchecks-pingはLAN IPのHTTP status siteをredirect追従なしで確認し、2xx/3xx/401/403を許容する。
+通常のHTTP→HTTPS redirectはゲート前なので、dead-manのlistener確認という意味は維持する。
+内部のAuthelia health・アプリprobeも維持する。
+GatusからHomepageへ未ログインGETを送ってもtrusted networksで403となりゲートへ到達しないため、
+認証ゲート用endpointは追加しない。監視のためにDocker subnetを信頼したり、認証例外を作ったりしない。
 日常はログインと予備パスキーも確認する。
 
 ## ローカル検証と残る確認
@@ -210,3 +254,11 @@ Caddyの全設定は旧env相当・新secretなしでもvalidateできた。ロ�
 fixtureはログイン後の`available_methods`に`webauthn`があり、`totp`がないことも検査する。
 本番への通し適用、パスキー実デバイス登録、週次backupからの復元、各clientのOIDCは未検証。
 
+`make caddy-gate-check`は実Caddyfileのsiteを使い、ローカルCAと2つのLAN upstreamだけを差し替える。
+実Authelia設定と実Dagu image、記録用ダミーupstreamを一度起動し、全16 siteの完全一致、12ゲート、
+偽装identity、Cookie位置・空header、Basic上書き・空env起動、Bearer、信頼外送信元、ゲート外site、
+Daguのbuiltin管理者入りvolumeからnoneへの切替・許可API・遮断API、IdP停止のfail closedを検査する。
+SSEの逐次配信とWebSocketのupgrade・text往復はダミーで確認し、実アプリの長時間接続・
+確立済み接続のsession失効後の切断は未検証。Autheliaの認可は新しいHTTP要求・handshake時に行う。
+Docker resource名は`idp118g-`、公開先は127.0.0.1だけで、作成したものだけを後始末する。
+image取得時間とCI runnerの負荷を除く所要時間の目安は1分以内。

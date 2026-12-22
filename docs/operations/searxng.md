@@ -23,12 +23,13 @@ Open WebUI
   -> http://mcp-searxng:3000/mcp (homelab_frontend network、Caddyを通さない)
 
 browser (信頼network)
-  -> Caddy (searxng.kojigenba-srv.com、信頼networkのみ)
+  -> Caddy (searxng.kojigenba-srv.com、信頼network + Autheliaゲート)
   -> searxng:8080
 ```
 
 - Host portは公開しない。到達元の制限はnftables、IX2215 ACLと、Caddyの信頼network制限
-  （`admin_networks` snippet、`CADDY_TRUSTED_NETWORKS`）で行う
+  （`CADDY_TRUSTED_NETWORKS`）で行う。ブラウザ用siteにはAutheliaゲートを追加し、
+  MCP siteには対話ゲートを付けない。どちらもアプリへ渡す`authelia_session`だけを除去する
 - imageはdigestでpinする（`files/services/compose/searxng/compose.yaml`）。SearXNGは
   `2026.10.9-f4822b3fc`、`mcp-searxng`は`v2.5.1`である
 - NFSや永続dataはない。SearXNGのcacheはnamed volume `searxng-cache`に置くが、消えてよい
@@ -276,3 +277,16 @@ SearXNG固有の整理対象は2 FQDNのCaddy/Gatus・AdGuard rewriteと、`sear
 Apps VMの`/etc/homelab/secrets/searxng.env`とnamed volume `homelab-searxng_searxng-cache`は、
 helperとcheckoutの整理・project停止後に削除する（`docker volume rm homelab-searxng_searxng-cache`）。
 NFS側の作業はない。
+
+## Hermesとブラウザの認証境界
+
+`files/services/agent/stack/compose.yaml`は`SEARXNG_URL`をFQDNへ向け、agent roleのdefaultsも
+同じ名前を設定する。一方、`agent_stack/templates/config.yaml.j2`の`agent.disabled_toolsets`で
+`web`を無効にし、MCPの`searxng_web_search`と`web_url_read`だけを許可している。
+`web.search_backend`等は外部vendorへのfallbackを防ぐ予備設定であり、内蔵toolの有効化ではない。
+このrepo設定ではSEARXNG_URLを使う内蔵検索経路は無効なので、Agent VMからの`/search`例外は置かない。
+内蔵web toolを有効にする変更では機械用経路も再検討し、`make caddy-gate-check`の設定検査も更新する。
+
+Homepageの検索widgetは候補取得なしでブラウザに検索URLを開かせる。SearXNGのゲートへ
+同じAuthelia sessionが送られるためwidgetの設定変更は不要。Open WebUIの内部名による検索・MCPは
+Caddyを通らず、ゲート追加の影響を受けない。本番でのゲート後の検索操作は未検証。

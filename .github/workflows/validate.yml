@@ -102,6 +102,8 @@ jobs:
         run: make gatus-config-check
       - name: Validate Authelia configuration with synthetic secrets
         run: make authelia-config-check
+      - name: Caddy forward-auth gates with real Authelia and Dagu
+        run: make caddy-gate-check
       - name: Storage mover regression check
         run: make mover-test
       - name: Archive snapshot regression check

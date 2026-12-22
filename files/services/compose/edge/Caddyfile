@@ -5,10 +5,53 @@
 	acme_dns cloudflare {$CF_API_TOKEN}
 }
 
+# These snippets are imported inside route: identity cleanup -> auth -> cookie
+# cleanup -> application. Caddy's normal directive sorting must not reorder them.
+(clear_identity) {
+	request_header -Remote-User
+	request_header -Remote-Groups
+	request_header -Remote-Email
+	request_header -Remote-Name
+}
+
+(strip_authelia_cookie) {
+	# Cookie names are case-sensitive. Match a complete name at a pair boundary.
+	request_header Cookie "(^|;[ \t]*)authelia_session=[^;]*" ""
+	request_header Cookie "^[; \t]+|[; \t]+$" ""
+	@empty_cookie expression `{http.request.header.Cookie} == ""`
+	request_header @empty_cookie -Cookie
+}
+
+(authelia_gate) {
+	route {
+		import clear_identity
+		forward_auth authelia:9091 {
+			uri /api/authz/forward-auth
+			copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+		}
+		import strip_authelia_cookie
+	}
+}
+
+(gated_app) {
+	@trusted remote_ip {$CADDY_TRUSTED_NETWORKS}
+	handle @trusted {
+		route {
+			import authelia_gate
+			reverse_proxy {args[0]}
+		}
+	}
+	respond "Forbidden" 403
+}
+
 (admin_networks) {
 	@trusted remote_ip {$CADDY_TRUSTED_NETWORKS}
 	handle @trusted {
-		reverse_proxy {args[0]}
+		route {
+			import clear_identity
+			import strip_authelia_cookie
+			reverse_proxy {args[0]}
+		}
 	}
 	respond "Forbidden" 403
 }
@@ -30,58 +73,68 @@ auth.kojigenba-srv.com {
 }
 
 dns.kojigenba-srv.com {
-	import admin_networks adguard:3000
+	@trusted remote_ip {$CADDY_TRUSTED_NETWORKS}
+	handle @trusted {
+		route {
+			import authelia_gate
+			reverse_proxy adguard:3000 {
+				# Quoting keeps an empty pre-apply value syntactically valid.
+				header_up Authorization "Basic {$ADGUARD_BASIC_AUTH}"
+			}
+		}
+	}
+	respond "Forbidden" 403
 }
 
 prod.kojigenba-srv.com {
-	reverse_proxy stashpad-prod:8080
+	import gated_app stashpad-prod:8080
 }
 
 staging.kojigenba-srv.com {
-	reverse_proxy stashpad-staging:8080
+	import gated_app stashpad-staging:8080
 }
 
 status.kojigenba-srv.com {
-	@trusted remote_ip {$CADDY_TRUSTED_NETWORKS}
-	handle @trusted {
-		basic_auth {
-			{$GATUS_BASIC_AUTH_USER} {$GATUS_BASIC_AUTH_HASH}
-		}
-		reverse_proxy gatus:8080
-	}
-	respond "Forbidden" 403
+	import gated_app gatus:8080
 }
 
 homepage.kojigenba-srv.com {
+	import gated_app homepage:3000
+}
+
+prod.stashpad.kojigenba-srv.com {
+	import gated_app stashpad-prod:8080
+}
+
+staging.stashpad.kojigenba-srv.com {
+	import gated_app stashpad-staging:8080
+}
+
+sillytavern.kojigenba-srv.com {
 	@trusted remote_ip {$CADDY_TRUSTED_NETWORKS}
 	handle @trusted {
-		basic_auth {
-			{$GATUS_BASIC_AUTH_USER} {$GATUS_BASIC_AUTH_HASH}
+		route {
+			import authelia_gate
+			reverse_proxy sillytavern:8000 {
+				# Quoting keeps an empty pre-apply value syntactically valid.
+				header_up Authorization "Basic {$SILLYTAVERN_BASIC_AUTH}"
+			}
 		}
-		reverse_proxy homepage:3000
 	}
 	respond "Forbidden" 403
 }
 
-prod.stashpad.kojigenba-srv.com {
-	reverse_proxy stashpad-prod:8080
-}
-
-staging.stashpad.kojigenba-srv.com {
-	reverse_proxy stashpad-staging:8080
-}
-
-sillytavern.kojigenba-srv.com {
-	reverse_proxy sillytavern:8000
-}
-
 openwebui.kojigenba-srv.com {
-	reverse_proxy open-webui:8080
+	route {
+		import clear_identity
+		import strip_authelia_cookie
+		reverse_proxy open-webui:8080
+	}
 }
 
-# Neither SearXNG nor its MCP server has a login.
+# Browser search uses the gate; machine clients use the separate MCP site.
 searxng.kojigenba-srv.com {
-	import admin_networks searxng:8080
+	import gated_app searxng:8080
 }
 
 mcp-searxng.kojigenba-srv.com {
@@ -90,12 +143,12 @@ mcp-searxng.kojigenba-srv.com {
 
 # Keep Authorization available for sparkDash's bearer token.
 sparkdash.kojigenba-srv.com {
-	import admin_networks sparkdash:5555
+	import gated_app sparkdash:5555
 }
 
 # Kibana runs on a separate LAN VM outside the Apps VM.
 elastiflow.kojigenba-srv.com {
-	import admin_networks 192.168.10.103:5601
+	import gated_app 192.168.10.103:5601
 }
 
 # Agent VM Webapp; sign-in is handled by Hermes's basic provider.
@@ -111,7 +164,11 @@ hermes.kojigenba-srv.com {
 			respond "Forbidden" 403
 		}
 		handle {
-			reverse_proxy 192.168.10.104:9120
+			route {
+				import clear_identity
+				import strip_authelia_cookie
+				reverse_proxy 192.168.10.104:9120
+			}
 		}
 	}
 	respond "Forbidden" 403
@@ -120,37 +177,40 @@ hermes.kojigenba-srv.com {
 hf-downloader.kojigenba-srv.com {
 	@trusted remote_ip {$CADDY_TRUSTED_NETWORKS}
 	handle @trusted {
-		# v2.22.4 exposes only /api/v1. Fail closed for other API versions,
-		# MCP and terminal routes, including their read/WebSocket methods.
-		@unused path /mcp /mcp/* /api/v1/terminal /api/v1/terminal/*
-		handle @unused {
+		route {
+			import authelia_gate
+			# v2.22.4 exposes only /api/v1. Fail closed for other API versions,
+			# MCP and terminal routes, including their read/WebSocket methods.
+			@unused path /mcp /mcp/* /api/v1/terminal /api/v1/terminal/*
+			handle @unused {
+				respond "Forbidden" 403
+			}
+			@other_api {
+				path /api/*
+				not path /api/v1/*
+			}
+			handle @other_api {
+				respond "Forbidden" 403
+			}
+			# v2.22.4 also uses GET for dequeue.
+			@read method GET HEAD OPTIONS
+			handle @read {
+				reverse_proxy hf-downloader:8080
+			}
+			# The UI updates its SSE subscriptions with POST events/stream/topics.
+			# Retry includes step Retry; request bodies are not inspected.
+			# The helper lock serializes hf even when queue order is bypassed.
+			@actions {
+				method POST
+				path_regexp hf_actions ^/api/v1/(events/stream/topics|dags/hf-download/(enqueue|stop-all)|dag-runs/hf-download/[A-Za-z0-9_-]+/(retry|stop))$
+			}
+			handle @actions {
+				reverse_proxy hf-downloader:8080
+			}
+			# Deny Start, start-sync, inline spec execution/enqueue, edit-retry,
+			# reschedule and every other mutation outside the allow-list above.
 			respond "Forbidden" 403
 		}
-		@other_api {
-			path /api/*
-			not path /api/v1/*
-		}
-		handle @other_api {
-			respond "Forbidden" 403
-		}
-		# v2.22.4 also uses GET for dequeue.
-		@read method GET HEAD OPTIONS
-		handle @read {
-			reverse_proxy hf-downloader:8080
-		}
-		# The UI updates its SSE subscriptions with POST events/stream/topics.
-		# Retry includes step Retry; request bodies are not inspected.
-		# The helper lock serializes hf even when queue order is bypassed.
-		@actions {
-			method POST
-			path_regexp hf_actions ^/api/v1/(events/stream/topics|auth/(setup|login|change-password)|dags/hf-download/(enqueue|stop-all)|dag-runs/hf-download/[A-Za-z0-9_-]+/(retry|stop))$
-		}
-		handle @actions {
-			reverse_proxy hf-downloader:8080
-		}
-		# Deny Start, start-sync, inline spec execution/enqueue, edit-retry,
-		# reschedule and every other mutation outside the allow-list above.
-		respond "Forbidden" 403
 	}
 	respond "Forbidden" 403
 }
