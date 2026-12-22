@@ -1,0 +1,47 @@
+---
+# The desired options go through stdin because they hold the client key.
+# no_log also keeps the module arguments out of the pve1 journal.
+- name: Compare the realm and apply the difference
+  ansible.builtin.command:
+    argv: [perl, -e, "{{ lookup('ansible.builtin.file', 'openid_realm.pl') }}"]
+    stdin: "{{ {'apply': not ansible_check_mode, 'realm': openid_realm.name, 'options': openid_realm_options} | to_json }}"
+    # Perl's $_ would otherwise be replaced with the shell's $_ variable.
+    expand_argument_vars: false
+  vars:
+    openid_realm_options:
+      type: openid
+      issuer-url: "{{ openid_realm_issuer }}"
+      client-id: "{{ openid_realm.client_id }}"
+      client-key: "{{ openid_realm_secret.stdout }}"
+      username-claim: "{{ openid_realm.username_claim }}"
+      scopes: "{{ openid_realm.scopes }}"
+      autocreate: '0'
+      comment: "{{ openid_realm.comment }}"
+  register: openid_realm_apply
+  check_mode: false
+  changed_when: >-
+    openid_realm_apply.rc == 0
+    and (openid_realm_apply.stdout | from_json).action in ['create', 'update']
+  failed_when: false
+  no_log: true
+
+- name: Require the realm helper to succeed
+  ansible.builtin.assert:
+    quiet: true
+    that: openid_realm_apply.rc == 0
+    fail_msg: "{{ openid_realm_apply.stderr | default('') | replace(openid_realm_secret.stdout, '***') }}"
+
+- name: Report the realm difference without the client key
+  ansible.builtin.debug:
+    msg: "{{ {'realm': openid_realm.name} | combine(openid_realm_result) }}"
+  vars:
+    openid_realm_result: "{{ openid_realm_apply.stdout | from_json }}"
+  when: openid_realm_result.action != 'none'
+
+- name: Require an existing realm to match the options fixed at creation
+  ansible.builtin.assert:
+    quiet: true
+    that: (openid_realm_apply.stdout | from_json).action != 'conflict'
+    fail_msg: >-
+      Realm {{ openid_realm.name }} exists with a different type or username-claim, which PVE fixes at creation.
+      The realm was not changed. See docs/operations/proxmox-host-recovery.md to recreate the realm.

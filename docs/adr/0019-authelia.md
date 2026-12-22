@@ -1,7 +1,7 @@
 # ADR-0019: AutheliaでWeb UIのログインをまとめる
 
 - 日付: 2026-12-22
-- 状態: 採用。基盤とゲートをrepoに実装。本番反映・実機パスキー登録は未検証
+- 状態: 採用。基盤・ゲート・OIDC clientをrepoに実装。本番反映・実機パスキー登録は未検証
 - 関連: [#118](https://github.com/koji-genba/homelab/issues/118)、[ADR-0002](0002-iac-and-deployment-boundaries.md)、[運用手順](../operations/authelia.md)
 
 ## 背景
@@ -15,7 +15,7 @@ Web UIごとにログインが必要で、資格情報の管理も分かれて�
 Authelia単体をApps VMの`authelia` projectに置く。公式4.39.28のmulti-arch indexを固定し、
 非root・read-only rootfsで動かす。SQLiteはAnsible管理のexternal named volumeに置き、Composeの`down -v`では削除しない。
 非秘密の設定はGitからread-only bindし、ユーザーと秘密はAnsibleで配る。
-`auth.kojigenba-srv.com`にログイン基盤を置く。12のブラウザsiteにゲートを置く。OIDC clientは未設定である。
+`auth.kojigenba-srv.com`にログイン基盤を置く。12のブラウザsiteにゲートを置き、Open WebUI・Proxmox・HermesをOIDC clientにする。
 
 認証は`one_factor`とする。安定版のパスキーログインを有効にし、user verificationは`required`とする。
 パスキーをtwo factorへ数えるexperimental設定は使わない。LAN/tailnetの到達制限を維持する。
@@ -42,7 +42,9 @@ SillyTavernの信頼ヘッダーSSOには`enableUserAccounts`が必須であり�
 直接アクセスも無認証になるため、単一ユーザー運用ではBasicを残す。将来ユーザーを増やす場合はSSOを追加し、
 CaddyでAutheliaのadminを`default-user`へ対応づけ、全ユーザーにパスワードを設定する。
 
-Hermesはconfidential client + PKCEを使い、basicを非常口として残す。`offline_access`は使わず、ID tokenは12時間とする。
+Hermesはconfidential client + PKCEを使い、basicを非常口として残す。`offline_access`は使わず、ID tokenは30日とする。
+basicの最長30日に近づけて、入り直しを増やさないためである。延長はされず、ログインから30日で必ず切れる。
+Autheliaで利用者を無効にしても、発行済みのHermesのセッションは切れない。失効はHermes側で行う（[手順](../operations/hermes-agent.md#セッションの失効)）。
 Proxmoxは`username-claim=username`（Autheliaの`preferred_username`に対応）とし、autocreateを無効にして`root@pam`を残す。
 Autheliaのユーザー名は改名・再利用しない。改名するとProxmoxの既存ユーザーとACLとの対応が外れる。
 Open WebUIはメール一致で既存アカウントへ結合するため、Authelia adminのemailを既存のOpen WebUI adminのemailと一致させる。
@@ -64,9 +66,9 @@ session cookieは親ドメインに効くため、ゲートを導入するとき
 ## 秘密と復旧
 
 Compose変更だけで利用できるよう、OIDCのHMAC・RSA鍵・client digest、Open WebUIの平文secret、
-CaddyのAdGuard/SillyTavern Basic注入値を配る。OIDC providerはclient未定義ではvalidateできないため、未設定とする。
-Proxmox/Hermesの平文secretは鍵の定義と検証だけを行う。利用先が別のAnsible rootにあり、
-Apps VMへ不要な平文を配らないためである。配布経路はそれぞれのOIDC有効化時に追加する。
+CaddyのAdGuard/SillyTavern Basic注入値を配る。
+Proxmox/Hermesの平文secretはApps VMへ配らない。pve1の`openid_realm` roleとAgentの`agent_stack` roleが、
+Apps bundleから管理端末で必要な値だけを抽出して配る。
 
 backupは既存のApps VM週次vzdump（日曜01:00、snapshot、zstd、3世代）に含める。
 専用の日次DB backupは追加しない。最大で前回取得以降の登録を失うことを受け入れる。
@@ -106,3 +108,23 @@ Homepage検索はブラウザ遷移のみで変更しない。Gatusはtrusted ne
 ゲートの遮断は実Autheliaを使うローカル回帰検証へ含める。
 基盤PR #310のansible-apply完了後にmergeし、authelia・edge・hf-downloaderのreconcileだけで反映する。
 緊急時のゲート解除は[運用手順](../operations/authelia.md)に従い、Daguをnoneのまま露出させない。
+
+## 2026-12-23 OIDC実装の補足
+
+3つのclientはすべてconfidentialとし、PKCE（S256）を必須にする。認可は`group:admins`のone_factorに限る。
+この判定はaccess_controlと独立で、パスキー登録欄を出すための未使用two_factorルールは影響しない。
+
+同意は`pre-configured`（1年）とする。初回に「Remember Consent」を選べば、以後はパスキー1回で入れる。
+`implicit`なら初回の1操作も省けるが、公式は仕様外でclient secretの漏洩時に悪用され得るとして勧めていない。
+差が初回だけなので採らない。
+
+- Open WebUIはemail一致で既存アカウントへ結合し、自動登録は無効のままにする。
+  メールアドレスの正本がSOPSで、providerがAutheliaだけなので、一致による乗っ取りは起きない。
+  パスワードログインは、本番でOIDCを確認してから[手順](../operations/open-webui.md#パスワードログインを止める)に従って止める。
+- Proxmoxはrealm・user・ACLを`openid_realm` roleで管理する。既定のrealmは変えない。
+  [手順](../operations/proxmox-host-recovery.md#autheliaでのweb-uiログイン)
+- HermesはID tokenだけを読むため、`preferred_username`・`name`・`email`をID tokenに入れる。
+  [手順](../operations/hermes-agent.md#authelia-でのログインoidc)
+
+Autheliaが起動しないと12のゲートがすべて502になる。CIでは実際の設定から起動し、
+3 clientのログインを通しで検査する。

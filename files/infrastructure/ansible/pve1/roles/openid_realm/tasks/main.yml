@@ -1,0 +1,66 @@
+---
+# --resolve makes this independent of /etc/hosts, so the first check run and a
+# run before Authelia's OIDC provider is deployed both stop before any change.
+- name: Read the OIDC discovery document through the Apps LAN address  # noqa: command-instead-of-module
+  ansible.builtin.command:
+    argv:
+      - curl
+      - --silent
+      - --show-error
+      - --fail
+      - --max-time
+      - '15'
+      - --noproxy
+      - '*'
+      - --resolve
+      - "{{ openid_realm.issuer_fqdn }}:443:{{ openid_realm.issuer_ip }}"
+      - "{{ openid_realm_issuer }}/.well-known/openid-configuration"
+  register: openid_realm_discovery
+  check_mode: false
+  changed_when: false
+
+# PVE compares the issuer as an exact string, without normalizing a slash.
+- name: Require the issuer that the realm will use
+  ansible.builtin.assert:
+    quiet: true
+    that: (openid_realm_discovery.stdout | from_json).issuer == openid_realm_issuer
+    fail_msg: >-
+      Authelia reports issuer {{ (openid_realm_discovery.stdout | from_json).issuer }},
+      expected {{ openid_realm_issuer }}. See docs/operations/authelia.md.
+
+- name: Extract only the Proxmox client secret on the controller
+  ansible.builtin.command:
+    argv: [sops, decrypt, --extract, '["authelia"]["oidc_clients"]["proxmox"]["secret"]', "{{ openid_realm_apps_secrets_file }}"]
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  register: openid_realm_secret
+  no_log: true
+
+- name: Extract only the Authelia admin username on the controller
+  ansible.builtin.command:
+    argv: [sops, decrypt, --extract, '["authelia"]["admin"]["username"]', "{{ openid_realm_apps_secrets_file }}"]
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  register: openid_realm_username
+  no_log: true
+
+- name: Validate the extracted values before changing pve1
+  ansible.builtin.assert:
+    that:
+      - openid_realm_secret.stdout is match('^[0-9a-f]{64}$')
+      - openid_realm_username.stdout is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
+    fail_msg: The Apps bundle has an invalid Proxmox client secret or Authelia admin username.
+  no_log: true
+
+- name: Pin the issuer name to the Apps LAN address
+  ansible.builtin.import_tasks: hosts.yml
+
+- name: Manage the Proxmox OpenID realm
+  ansible.builtin.import_tasks: realm.yml
+
+- name: Manage the Proxmox user and its administrator ACL
+  ansible.builtin.import_tasks: access.yml

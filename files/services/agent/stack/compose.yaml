@@ -342,6 +342,7 @@ services:
       # optional dead-man ping URL — sourced from the Agent SOPS bundle.
       # HERMES_DASHBOARD_BASIC_AUTH_USERNAME, _PASSWORD_HASH and _SECRET
       # are passed by the same raw env_file (scrypt dollar signs stay literal).
+      # HERMES_DASHBOARD_OIDC_CLIENT_SECRET comes from the Apps bundle.
       - path: "${SECRETS_DIR:?set SECRETS_DIR}/hermes.env"
         format: raw
     environment:
@@ -400,6 +401,8 @@ services:
     extra_hosts:
       - "${SEARXNG_FQDN:?set SEARXNG_FQDN}:${APPS_VM_LAN_IP:?set APPS_VM_LAN_IP}"
       - "${MCP_SEARXNG_FQDN:?set MCP_SEARXNG_FQDN}:${APPS_VM_LAN_IP:?set APPS_VM_LAN_IP}"
+      # Webapp login: Hermes itself calls Authelia's discovery, JWKS and token endpoints.
+      - "${AUTH_FQDN:?set AUTH_FQDN}:${APPS_VM_LAN_IP:?set APPS_VM_LAN_IP}"
 
   # Forwards the Runner VM's loopback Chromium CDP port into the Hermes
   # container's network namespace over SSH. Browser control is in the initial

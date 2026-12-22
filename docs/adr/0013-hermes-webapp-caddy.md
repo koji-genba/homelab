@@ -2,7 +2,7 @@
 
 - 日付: 2026-11-02
 - 状態: 承認済み。2026-11-02に本番反映（PR #179・#181・#182・#180）、Webappログイン・会話、到達性・認証境界、Gatus監視、Discordでのrecall・ブラウザtool・MEDIA配送・既登録コマンド表示を確認
-- 関連: [0008](0008-hermes-agent-hindsight-vms.md)、[0009](0009-elastiflow-caddy-fqdn.md)
+- 関連: [0008](0008-hermes-agent-hindsight-vms.md)、[0009](0009-elastiflow-caddy-fqdn.md)、[0019](0019-authelia.md)（ログイン方式を追加）
 
 ## 背景
 
@@ -55,3 +55,13 @@ Caddy 越しのログインが成功し `__Host-` cookie が使えたことか�
 HTTPS の転送ヘッダーが信頼され、Hermes から見た接続元は Apps の LAN IP のままと判断できる。
 ファイル upload/download、UI の会話継続・undo・compaction、更新前バックアップからの旧版復元、
 正常な Hindsight での120秒 timeout は未検証。詳細は[本番反映・確認結果](../operations/hermes-agent.md#本番反映確認結果2026-11-02-jst)を参照。
+
+## ログイン方式の追記（2026-12-23）
+
+[ADR-0019](0019-authelia.md) に従い、Authelia の OIDC を Hermes 自身のログインに加える。
+basic provider は Authelia 停止時の入口として残す。Caddy の forward_auth は重ねない。
+Desktop が使う `/api/status` と WebSocket を外側のゲートで止めないためである。
+到達制限、terminal の403、`trusted_proxies` は変えない。
+OIDC のセッションは ID token の期限で決まるため、ログインから30日とし、basic に近い使い勝手にする。
+Authelia で利用者を無効にしても発行済みのセッションは切れないため、失効は Hermes 側で行う。
+設定、失効と反映の手順は[運用手順](../operations/hermes-agent.md#authelia-でのログインoidc)を参照する。本番での OIDC ログインは未検証。

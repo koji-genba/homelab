@@ -183,15 +183,10 @@ def main():
             docker('network', 'create', network)
             network_created = True
             # Generate only synthetic credentials. No repository env/bundle is read.
-            hashed = docker('run', '--rm', '--name', PREFIX + '-hash', '--network', 'none',
-                            imgs['authelia'], 'authelia', 'crypto', 'hash', 'generate',
-                            'argon2', '--password', 'fixture-password')
-            hashed = re.search(r'Digest: (\S+)', hashed)[1]
-            (work / 'users.yml').write_text(
-                f'users:\n  fixture:\n    displayname: Fixture\n    password: {hashed}\n'
-                '    email: fixture@example.invalid\n    groups: [admins]\n')
-            for file, value in [('session-secret', '0' * 64), ('storage-encryption-key', '1' * 64)]:
-                (work / file).write_text(value)
+            subprocess.run([ROOT / 'scripts/tests/authelia-fixture-secrets.sh', work,
+                            imgs['authelia'], PREFIX + '-secrets'], check=True)
+            authelia_env = re.findall(r'^      (AUTHELIA_\w+): (\S+)',
+                                      (COMPOSE / 'authelia/compose.yaml').read_text(), re.M)
             run('authelia', imgs['authelia'], [
                 '--network-alias', 'authelia', '--user', '10003:10003', '--read-only',
                 '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
@@ -199,8 +194,7 @@ def main():
                 '--tmpfs', '/data:uid=10003,gid=10003,mode=0700',
                 '-v', f'{COMPOSE}/authelia/config:/config:ro',
                 '-v', f'{work}:/run/secrets/authelia:ro',
-                '-e', 'AUTHELIA_SESSION_SECRET_FILE=/run/secrets/authelia/session-secret',
-                '-e', 'AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE=/run/secrets/authelia/storage-encryption-key',
+                *(arg for name, value in authelia_env for arg in ('-e', f'{name}={value}')),
             ], ['authelia', '--config', '/config/configuration.yml', '--config.experimental.filters', 'template'])
 
             volume = PREFIX + '-dagu-state'

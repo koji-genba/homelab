@@ -363,3 +363,9 @@ dashboard:
   basic_auth:
     # Credentials arrive through the raw hermes.env file, not this YAML.
     session_ttl_seconds: {{ agent_stack_dashboard_session_ttl_seconds }}
+  oauth:
+    self_hosted:
+      # The client secret arrives through hermes.env as well.
+      issuer: {{ agent_stack_oidc_issuer | to_json }}
+      client_id: {{ agent_stack_oidc_client_id | to_json }}
+      scopes: {{ agent_stack_oidc_scopes | to_json }}

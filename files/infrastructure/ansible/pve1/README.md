@@ -1,6 +1,6 @@
 # pve1 Ansible root
 
-**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、mergerfsのfstab行、mover・archive-snapshot、NFS exportを管理する**。
+**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、mergerfsのfstab行、mover・archive-snapshot、NFS export、AutheliaでログインするOpenID realmを管理する**。
 ZFS poolとdataset・`zfs-import@`は個別の運用手順に従う。
 Apps / Agent / gateway / ElastiFlow の root とは独立し、reconcile からは実行しない。
 対象は `root@192.168.10.11`。sudo は使わず、追加パッケージは Debian の
@@ -84,6 +84,13 @@ logrotateは配置済みの設定を`--debug`で検証する。`--tags storage_j
 ファイル差分と有効なexport（path・client・option）の差分を表示する。反映時は変更前のファイルを保存し、
 ファイル変更または有効なexportの差分があればreloadして再照合する。
 `--tags nfs_exports`に絞るとNUTの復号は走らない。変更・復旧は[NFS exportの反映手順](../../../../docs/operations/nfs-export.md#ansible反映手順)に従う。
+
+`openid_realm` roleは[group_vars/pve.yml](group_vars/pve.yml)に従い、`/etc/hosts`のAutheliaの行、realm `authelia`、
+Autheliaのadminに対応するuserと`/`のACLを管理する。client keyはApps bundleから抽出し、stdinのPerlでPVEのAPIへ渡す
+（`pveum`は引数でしか受け取らないため）。差分だけを更新し、`type`と`username-claim`が違えば変更せずに止まる。
+Autheliaが動いている必要がある。他のroleを巻き込まないよう`site.yml`の最後に別のplayとして置き、
+`--tags openid_realm`に絞るとNUTの復号は走らない。
+手順は[pve1運用手順](../../../../docs/operations/proxmox-host-recovery.md#autheliaでのweb-uiログイン)に従う。
 
 NUTのoffdelay/ondelayは `nut_offdelay`（既定60）/ `nut_ondelay`（既定-1）。
 長い停電後はUPS出力を手動復旧し、pve1もBIOSの自動起動無効を維持して電源ボタンで起動する。

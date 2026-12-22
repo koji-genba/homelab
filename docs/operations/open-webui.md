@@ -28,7 +28,7 @@ browser
 
 - **dataは`apps`親exportの下に置く。** 親exportはApps VMの`/32`に公開する。
   自動snapshotは無く、chat履歴も[#190の移行前snapshot](nfs-export.md#issue-190)の対象になる
-- **runtime secretをSOPS bundleへ足さない。** session署名keyはimageが
+- **session署名keyをSOPS bundleへ足さない。** keyはimageが
   `/app/backend/data/.webui_secret_key`へ生成する（`WEBUI_SECRET_KEY_FILE`）。dataと一緒に
   復元される。このfileを消すと全userがsign outされる
 - **SQLiteはNFS上にあるのでWALを無効にする。** `DATABASE_ENABLE_SQLITE_WAL=false`と
@@ -37,7 +37,7 @@ browser
 - **`WEBUI_URL`、`ENABLE_OLLAMA_API`、`OPENAI_API_BASE_URL`は初回起動時のseed値である。**
   初回起動でDBへ保存され、以後`compose.yaml`を変えても反映されない。接続の変更（1TB機
   `192.168.10.52`の追加、別port/別model serverなど）はadmin設定UIで行う。
-  `CORS_ALLOW_ORIGIN`、`DATABASE_*`、`WEBUI_SECRET_KEY_FILE`は毎回の起動で読まれる
+  `CORS_ALLOW_ORIGIN`、`DATABASE_*`、`WEBUI_SECRET_KEY_FILE`、`OAUTH_*`、`OPENID_PROVIDER_URL`は毎回の起動で読まれる
 - **vLLM自体はGatus endpointにしない。** DGXは他の作業で停止・再起動するため、通知を飛ばさない
   ためである。DGX停止中もOpen WebUIはhealthyのままで、model一覧が空になるだけである
 - **`compose_wait_timeout_seconds`を120から300へ上げた。** imageに同梱されたembedding model
@@ -84,6 +84,39 @@ mountを描画した後にmarkerが無いと、mount guardが**全project**で�
 `https://openwebui.kojigenba-srv.com`を開く。**最初に作成したaccountが管理者になる**ので、反映
 直後にすぐ作成する。以降のsign-upは管理者が承認するまで`pending`のままである。model選択に
 `glm-5.3-flash`が出ることを確認する。
+
+## Autheliaでのログイン
+
+ログイン画面の「Continue with Authelia」から入る。パスワードのフォームも残している。
+client secretは`${SECRETS_DIR}/open-webui.env`から読む。Authelia側の設定は[OIDC client](authelia.md#oidc-client)を参照する。
+
+- 既存アカウントとはemailの一致で結び付く。Autheliaのadminと既存adminのemailを同じにする。
+  2回目からは固定subjectで照合する。role、chat、表示名は変わらない。
+- 一致するアカウントが無ければ拒否し、新しいアカウントは作らない（`ENABLE_OAUTH_SIGNUP`は既定のfalse）。
+- Open WebUIのログインはAutheliaのsessionと別に続く。既定は4週間で、Autheliaからログアウトしても切れない。
+- 反映はmerge後のreconcileだけで済む。`open-webui.env`は配布済みなので、追加のapplyは要らない。
+
+ローカルの0.11.4で、既存adminへの結合（同じuser ID・role・chat）を、パスワードとパスキーの両方で確認した。
+**本番でのログインは未検証。**
+
+### パスワードログインを止める
+
+本番でAutheliaログインを確認した後に行う。フォームとsessionの長さはDBに保存済みで、`compose.yaml`では変わらない。
+
+1. admin設定UIでログインフォームを無効にし、JWTの有効期限を短くする（例: `12h`）。
+   `OAUTH_AUTO_REDIRECT=true`が効き始め、開くとそのままAutheliaへ進む。
+   LDAPを有効にするか、OAuthのproviderを2つ以上にすると自動では進まない。
+2. フォームは隠れるだけで、`/auth?form=true`を開けばパスワードで入れる。
+   APIも含めて止めるには、`compose.yaml`へ`ENABLE_PASSWORD_AUTH: "false"`を足してmergeする。
+
+ログアウト後の画面（`/auth?state=logout`）ではAutheliaへ自動で進まない。発行済みのログインは、どちらの変更でも切れない。
+
+### Autheliaが使えないとき
+
+フォームを止めた後は、`/`を開くと500になる。`https://openwebui.kojigenba-srv.com/auth?form=true`を開き、ローカルのパスワードで入る。
+Autheliaが止まっていてもOpen WebUIは起動する。
+`ENABLE_PASSWORD_AUTH: "false"`を入れた後は、この方法では入れない。その行を外す変更をmergeするか、
+[rollback](#rollback)で外す前のcommitへ戻してから同じURLを開く。このため、ローカルのパスワードは保管しておく。
 
 ## 検証
 
