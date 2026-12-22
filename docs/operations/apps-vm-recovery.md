@@ -112,8 +112,8 @@ VM内の状態を引き継ぐものではない。詳細な設定・操作・受
 | [SearXNG / MCP](searxng.md#再deploy) | 設定・container、instance secretの再生成、空cache。MCPはstateless | 外部検索先、MCP呼出し、Open WebUIの検索連携の確認 | cache、旧instance secret |
 | [sparkDash](sparkdash.md#永続化backup復旧) | image・空config volume、暗号化runtime bundleからtoken・任意SSH鍵を再配置 | DGX account/authorized_keysの準備、UIで2台を再登録、fingerprint照合、登録後再起動 | unit/settings/history/known_hosts、volume内に保存したsecret等。保存内容が増えたらbackup方針を見直す |
 | [Authelia](authelia.md) | Gitの設定、SOPSのユーザー・鍵、非rootのSQLite volume初期化 | 同じusernameと固定subjectの登録、パスワードログインとパスキー2個以上の再登録 | DB喪失時はパスキー・既存identifier。VM週次vzdumpから戻せるのは取得時点まで。Authelia復元は未検証 |
-| [hf-downloader](hf-downloader.md) | Gitの設定・DAG・helper、空のDagu状態volume、任意token（省略時は空file）の再配置 | 既存ai mount・marker・書込権限の確認、デプロイ直後の`/setup`で管理者作成、必要な取得の再投入 | Daguの管理者・実行履歴・ログ・キュー・HF_HOME・ロック。ai上のモデル・データセットは再取得可能でsnapshot対象外 |
-| [Homepage](homepage.md#ログと復旧) | Gitの静的設定、Gatus共用Basic Authの再配置、tmpfs | 画面・リンクの確認 | tmpfs上のlogs・生成ファイル |
+| [hf-downloader](hf-downloader.md) | Gitの設定・DAG・helper、空のDagu状態volume、任意token（省略時は空file）の再配置 | 既存ai mount・marker・書込権限の確認、Autheliaゲートの確認、必要な取得の再投入（Daguは`none`で管理者作成は不要） | Daguの実行履歴・ログ・キュー・HF_HOME・ロック。ai上のモデル・データセットは再取得可能でsnapshot対象外 |
+| [Homepage](homepage.md#ログと復旧) | Gitの静的設定、tmpfs。ログインはAutheliaゲートを使う | 画面・リンクの確認 | tmpfs上のlogs・生成ファイル |
 | [Gatusの永続化](application-lifecycle.md#通常のreconcile) | Git設定・通知credential、空SQLite volume | 障害・復旧通知の受入 | 監視履歴・alert状態 |
 
 ## VM内named volumeの復旧範囲
@@ -130,7 +130,7 @@ VM内の状態を引き継ぐものではない。詳細な設定・操作・受
 | searxng | `searxng-cache` / `/var/cache/searxng` | 喪失を許容するcache（[SearXNG運用](searxng.md#構成)） |
 | sparkdash | `sparkdash-config` / `/app/config` | unit/settings/history等。[backup・復旧方針](sparkdash.md#永続化backup復旧)に従う |
 | authelia | `data` / `/data` | SQLite・パスキー・OIDC identifier・通知。週次VM vzdumpに含める。DBを失った場合はSOPSから鍵・ユーザーを配り、OIDC再開前に固定subjectを登録する |
-| hf-downloader | `dagu-state` / `/var/lib/dagu` | 管理者・履歴・ログ・キュー・HF_HOME・ロック。喪失を許容し、再deploy後に`/setup`と再投入を行う |
+| hf-downloader | `dagu-state` / `/var/lib/dagu` | 履歴・ログ・キュー・HF_HOME・ロック（旧builtin管理者データは使わない）。喪失を許容し、再deploy後に再投入する |
 | monitoring | `gatus` / `/data` | 監視履歴・alert状態の喪失を許容する（[共通手順](application-lifecycle.md#通常のreconcile)） |
 
 Samba imageを更新した場合は、上表の再生成動作を再確認する必要がある。
@@ -502,7 +502,7 @@ VM boot成功やcontainerがhealthyになっただけでは復旧完了とはみ
 | 宣言・稼働状態 | 現行13 projects / 14 servicesすべてが稼働し、image digestがGit宣言と一致。管理端末・VM checkout・Ansible描画物の版が整合し、reconcileとdead-man timerが動作する |
 | NFS・既存データ | 11 mountのsource・mode・markerが宣言どおりで、writerが競合しない。stashPad prod/stagingの操作とmetadata分離、SillyTavernの会話・設定保存、Open WebUIの既存user・chat履歴とDGX経由のchatを確認する |
 | LAN / tailnet | 両経路でDNSの通常解決・内部rewrite・block/allowlist、全公開FQDNのHTTPS/TLS・認証、既存userによるSMB全shareのread/writeを確認。tailnet IPの固定・direct到達とNFSがeth0を通ること、許可外networkからの遮断も確認する |
-| 追加機能・外部依存 | SearXNG検索・MCP呼出し・Open WebUIの検索連携、sparkDashの2台再登録・fingerprint照合・登録後再起動、Homepageの画面・リンク、Autheliaのログイン・固定subject・パスキー登録、hf-downloaderの管理者作成・Enqueue・排他・保存先・任意tokenを各runbookで確認。ElastiFlow等の外部upstreamは別途復旧し、Caddy経由の到達を確認する |
+| 追加機能・外部依存 | SearXNG検索・MCP呼出し・Open WebUIの検索連携、sparkDashの2台再登録・fingerprint照合・登録後再起動、Homepageの画面・リンク、Autheliaのログイン・固定subject・パスキー登録、12 siteのAutheliaゲート、hf-downloaderのEnqueue・排他・保存先・任意tokenを各runbookで確認。ElastiFlow等の外部upstreamは別途復旧し、Caddy経由の到達を確認する |
 | 通知 | Gatusの障害・復旧Discord通知、Healthchecks.ioのdead-man断・復帰を確認。project内の一部service（MCP等）だけの停止もdead-manが検出することを確認する |
 | 再起動・起動拒否 | reboot後に11 mountと全serviceが自動復旧する。mount欠落・不正なsource/mode・marker異常時はアプリ起動を拒否し、空のbind sourceへ書き込まない |
 
@@ -513,6 +513,8 @@ VM boot成功やcontainerがhealthyになっただけでは復旧完了とはみ
 アプリ操作、SMB read/write、通知など対話を要する受入再確認は未実施だった。
 2026-10-12に管理端末から`curl --resolve`でLAN IP `192.168.10.101`へ接続し、
 次の9 FQDNのHTTPS応答を確認した（いずれも`kojigenba-srv.com`配下）。
+**この表はAutheliaゲート導入前の記録である。** 現在の期待値は、未ログインの`curl`で`openwebui`が200、
+他の8 FQDNはすべて`auth.kojigenba-srv.com`への302で、502ならAutheliaへ接続できていない。
 
 | FQDN | HTTP status |
 | --- | --- |

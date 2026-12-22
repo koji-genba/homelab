@@ -20,7 +20,7 @@ site = (role.parents[2] / 'site.yml').read_text()
 assert site.index('roles/secrets/tasks/validate.yml') < site.index('ansible.builtin.systemd:')
 
 secret = '0' * 64
-salt = b'idp118-synthetic-salt'
+salt = b'authelia-synthetic-salt'
 b64 = lambda data: base64.b64encode(data).decode().rstrip('=').replace('+', '.')
 digest = '$pbkdf2-sha512$310000$' + b64(salt) + '$' + b64(
     hashlib.pbkdf2_hmac('sha512', secret.encode(), salt, 310000))
@@ -63,7 +63,7 @@ for name, path, value in (
         parent[path[-1]] = value
     cases.append((name, data, 2))
 
-with tempfile.TemporaryDirectory(prefix='idp118-secrets-') as directory:
+with tempfile.TemporaryDirectory(prefix='authelia-secrets-') as directory:
     play = Path(directory) / 'preflight.yml'
     rendered_users = Path(directory) / 'users.yml'
     for name, data, status in cases:

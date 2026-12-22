@@ -49,27 +49,27 @@ gate有効時は全serviceが完全な`repo@sha256:<64 hex chars>`参照であ�
 
 [Authelia](../../../docs/operations/authelia.md)はログイン基盤で、12のブラウザsiteにCookieSessionゲートを付ける。
 全ゲートにtrusted networks制限を付ける。auth・Open WebUI・Hermes・mcp-searxngはゲート外とする。
-auth以外はアプリへ渡す`authelia_session`だけを除去し、アプリCookieを維持する。
+auth以外はアプリへ渡す`authelia_session`だけを除去し、アプリCookieを維持する（dnsだけはCookieを全部除く）。
 非秘密の設定はGitからread-only bindし、users・鍵はAnsibleで配る。SQLiteはAnsible管理のexternal named volumeに置き、
 Ansibleが10003:10003 / 0700へ初期化する。`down -v`では削除されず、未作成なら起動は失敗する。sessionはメモリ内なので、再起動するとログインし直す。
 AdGuardとSillyTavernは内蔵Basic認証を残し、ゲート通過後にCaddyがBasicを注入する。sparkDashのBearerはそのまま維持する。
 配布済みedge.envをenv_fileで読むためComposeのenvironment追加は不要。
 旧`GATUS_BASIC_AUTH_*`は残したまま参照せず、空のBasic注入envでもCaddy設定は有効である。
 基盤PR #310のansible-apply後にゲートをmergeする。追加applyは不要で、reconcileの再作成対象は
-`edge`と`hf-downloader`だけとなる。
+`authelia`・`edge`・`hf-downloader`だけとなる。
 SillyTavernの単一ユーザーデータは維持する。
 Caddyのauth siteはtrusted以外の送信元にはOIDC公開endpointだけを許可する。同じnetworkからAutheliaへの直接到達は防がず、
 その経路でもログインは必要である。edgeに追加の必須envはない。
 `make authelia-config-check`はダミーsecretで公式validateとログイン後の登録手段を検査する。
 `make caddy-gate-check`は実Caddyfileと実Authelia・Daguで認証境界、Cookie、allow-list、
-WebSocket/SSE、停止時の遮断、全siteとゲート有無の完全一致を検査する。
+WebSocket/SSE、停止時の遮断、全siteのupstreamとゲート有無の完全一致を検査する。
 
 ## projectの追加
 
 全体手順は[アプリケーションのライフサイクル](../../../docs/operations/application-lifecycle.md#新しいcompose-projectの追加)を
 参照する。
 
-- Caddy siteを追加するときは`caddy-gate-check.py`の全site一覧とゲート有無も更新し、
+- Caddy siteを追加するときは`caddy-gate-check.py`のsiteとupstreamの表（`GATED`/`UNGATED`）も更新し、
   認証方式とtrusted networks制限をreviewする。一覧の漏れはCIで失敗する。
 - 新しいdirectoryの`compose.yaml`を追加し、[Compose roleのtasks](../../infrastructure/ansible/apps/roles/compose/tasks/main.yml)のdigest gate一覧へ追加する。
 - 同roleの[起動](../../infrastructure/ansible/apps/roles/compose/templates/homelab-compose-up.sh.j2)、[停止](../../infrastructure/ansible/apps/roles/compose/templates/homelab-compose-down.sh.j2)、[rollback](../../infrastructure/ansible/apps/roles/compose/templates/homelab-rollback-app.sh.j2)、[dead-man](../../infrastructure/ansible/apps/roles/compose/templates/healthchecks-ping.sh.j2)、[reconcile](../../infrastructure/ansible/apps/roles/compose/templates/homelab-app-reconcile.sh.j2)のproject一覧を更新する。reconcileはpath判定と`.env.example`変更時の全project一覧を持つ。

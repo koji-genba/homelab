@@ -204,6 +204,9 @@ Caddyが停止するとauthの画面も使えない。以下の緊急復旧は�
    **hf-downloaderのnone設定を残したまま、ゲートだけを外してはならない。**
    ゲート導入前へ戻す場合は、**先にhf-downloaderをbuiltinの既知の版へrollbackして認証を確認し、
    次にedgeを同じ版へ戻す**。この順序でnoneがゲートなしになる時間を作らない。
+   builtinへ戻ったことは、ゲートにログインした状態の`https://hf-downloader.kojigenba-srv.com/api/v1/dags`が
+   401になることで確認する（noneなら200、ゲート未ログインなら302）。この時点のedgeは
+   `POST /api/v1/auth/login`を403にするため、Daguへのログインはedgeを戻した後に確認する。
    旧管理者データは既存volumeに残るが、本番での逆切替は未検証。新規volumeなら管理者準備まで公開しない。
 3. 特定siteだけゲートを外す必要がある場合は、管理端末でreview可能な復旧設定を用意する。
    `gated_app`のsiteは、trusted networksを保持する`admin_networks`への置換でゲートを外せる。
@@ -212,8 +215,19 @@ Caddyが停止するとauthの画面も使えない。以下の緊急復旧は�
    ただしHomepage・Gatus・SearXNG・Kibana・stashPadはアプリ独自のログインがないため、
    必要最小限のsite・信頼端末に限定する。hf-downloaderはゲートを残すか、builtinへ同時に戻す。
 4. Caddyのvalidateと対象projectの再作成後、未許可送信元の403・アプリ認証・Cookieを確認する。
-   任意のhost portを外部へ公開しない。復旧設定をGitの正本にも反映し、正常なゲートを戻してからpauseを解除する。
+   任意のhost portを外部へ公開しない。復旧設定をGitの正本にも反映する。
    DBやsecretは設定rollbackでは戻らない。
+5. ゲートありの版へ戻すときは**edgeを先に**戻す。rollbackはpendingへ実行順（hf-downloader → edge）に
+   記録し、reconcileもその順に再作成するため、そのままpauseを解除するとDaguが先にnoneになり、
+   edgeを再作成するまでゲートがない。pauseを残したまま、VM checkoutの版でedgeだけを再作成する。
+
+   ```sh
+   sudo env HOMELAB_FORCE_RECREATE=true /usr/local/sbin/homelab-compose-up edge
+   ```
+
+   未ログインの`https://hf-downloader.kojigenba-srv.com/`がauthへ302になることを確認してから、
+   [再開手順](application-lifecycle.md#rollbackと再開)でpauseを解除し、timerも再開する。
+   checkoutのedgeがゲートを含まない場合は、pendingの`edge`の行を先頭へ移してから解除する。
 
 ## ゲートの反映と監視
 
@@ -223,11 +237,14 @@ SillyTavernとstashPadのComposeはhost portなしで、[構成](../architecture
 LAN/tailnetのみを前提とする。一般Internetから使う前提の記述はない。
 `route`でRemote-User/Groups/Email/Name削除 → CookieSession専用forward_auth →
 `authelia_session`だけの除去 → アプリ転送の順を固定する。空になったCookie headerは削除し、
-他のcookieは残す。ゲート外のOpen WebUI・Hermes・mcp-searxngにもidentityとsession cookieの除去を行う。
+他のcookieは残す。ただしdnsだけはCookieを全部除く。AdGuardは`agh_session`があると、期限切れでも
+注入したBasicを見ずに自分のログイン画面を出し、そのcookieを消さないためである（ブラウザでの期限は1年）。
+ゲート外のOpen WebUI・Hermes・mcp-searxngにもidentityとsession cookieの除去を行う。
 authへはsession cookieを維持する。sparkDashのBearerは維持し、dns/SillyTavernはクライアントの
 Authorizationを配布済みBasic値で必ず上書きする。
 
-PR #310のansible-apply後は追加applyなしで、通常の15分reconcileが`edge`と`hf-downloader`だけを再作成する。
+PR #310のansible-apply後は追加applyなしで、通常の15分reconcileが`authelia`、`edge`、`hf-downloader`の順に
+この3 projectだけを再作成する。autheliaの再作成で既存のsessionは失効する。
 hf-downloader再作成では取得中ジョブが中断する。docsと検証ファイルの更新は再作成対象にならない。
 apply前に誤ってmergeしても空のBasic値は引用文字列なのでCaddyの起動は妨げない。
 Authelia未起動なら12ゲートは502。Autheliaだけ起動済みでBasic値が未配布なら、dnsとSillyTavernは
@@ -243,6 +260,31 @@ GatusからHomepageへ未ログインGETを送ってもtrusted networksで403と
 認証ゲート用endpointは追加しない。監視のためにDocker subnetを信頼したり、認証例外を作ったりしない。
 日常はログインと予備パスキーも確認する。
 
+Autheliaの`log.level`は`warn`とする。`info`は未ログイン要求のURLをqueryごと記録し、sparkDashの
+WebSocketは`/ws?token=<Bearer>`を使うため、session切れの再接続でtokenが平文で残る。
+`warn`でもパスワードの誤り・存在しないユーザー・banは`error`として送信元IP付きで残る。
+ゲートが拒否した要求と起動完了の記録は残らないので、調査時だけ一時的に`info`へ戻す。
+
+## session切れの見え方
+
+次はローカルの実imageとChromiumで確認した動作である。
+
+- 開いたままの画面でsessionが切れると、操作は「Failed to fetch」（stashPad等）、「API Error」（Homepage）、
+  「No endpoints」（Gatus）のように見える。アプリの障害とは限らないので、まず再読み込みする。
+  ログイン画面へ進み、ログイン後に元のURLへ戻る。
+- SillyTavernは保存に失敗すると警告を出す。再読み込みせず、別タブでどれかのsiteへログインし直せば
+  元のタブでそのまま保存できる。
+- 確立済みのWebSocketはsessionが消えても流れ続ける。sparkDashの表示が更新されていても、
+  sessionが有効とは限らない。
+
+PWA manifestの制約:
+
+- stashPadは`index.html`の`<link rel="manifest">`に`crossorigin="use-credentials"`がなく、
+  ブラウザがcookieなしで取得するためゲートで302となり、consoleにCORSエラーが出る。
+  新しい端末へのアプリとしてのインストールは効かない見込みである。直す場所はstashPad本体で、
+  ゲートに例外は作らない。導入済みPWAとiOS/Android実機でのログインの戻りは未検証。
+- SearXNGも同じエラーが出るが、検索には影響しないので放置してよい。
+
 ## ローカル検証と残る確認
 
 `make authelia-config-check`は本番bundleを使わず公式imageで設定をvalidateし、
@@ -255,10 +297,10 @@ fixtureはログイン後の`available_methods`に`webauthn`があり、`totp`�
 本番への通し適用、パスキー実デバイス登録、週次backupからの復元、各clientのOIDCは未検証。
 
 `make caddy-gate-check`は実Caddyfileのsiteを使い、ローカルCAと2つのLAN upstreamだけを差し替える。
-実Authelia設定と実Dagu image、記録用ダミーupstreamを一度起動し、全16 siteの完全一致、12ゲート、
-偽装identity、Cookie位置・空header、Basic上書き・空env起動、Bearer、信頼外送信元、ゲート外site、
+実Authelia設定と実Dagu image、記録用ダミーupstreamを一度起動し、adapt後の全16 siteとupstreamの完全一致、
+アプリへ届く全経路がtrusted networksとゲートの後にあること、12ゲート、偽装identity、Cookie位置・空header、Basic上書き・空env起動、Bearer、信頼外送信元、ゲート外site、
 Daguのbuiltin管理者入りvolumeからnoneへの切替・許可API・遮断API、IdP停止のfail closedを検査する。
-SSEの逐次配信とWebSocketのupgrade・text往復はダミーで確認し、実アプリの長時間接続・
-確立済み接続のsession失効後の切断は未検証。Autheliaの認可は新しいHTTP要求・handshake時に行う。
-Docker resource名は`idp118g-`、公開先は127.0.0.1だけで、作成したものだけを後始末する。
+SSEの逐次配信とWebSocketのupgrade・text往復はダミーで確認し、実アプリの長時間接続は未検証。
+Autheliaの認可は新しいHTTP要求・handshake時に行う。
+Docker resource名は`homelab-gate-`で始まり、公開先は127.0.0.1だけで、作成したものだけを後始末する。
 image取得時間とCI runnerの負荷を除く所要時間の目安は1分以内。

@@ -94,9 +94,10 @@ Autheliaは新規NFSを要しない。merge → 旧helperのreconcileでcheckout
 `make ansible-apply` → 固定subject・パスキー登録の順とする。apply前でもedgeは新secret/envなしで起動する。
 監視は起動までdownになり得る。pre_tasksのsecret検証をhostサービス変更より前に行い、不足時に停止する。
 詳細と未検証事項は[Authelia運用](authelia.md)を参照する。
-ゲートのmergeは基盤PR #310のansible-apply後に行う。ゲート変更は`edge`・`hf-downloader`の
+ゲートのmergeは基盤PR #310のansible-apply後に行う。ゲート変更は`authelia`・`edge`・`hf-downloader`の
 reconcileだけで反映し、追加applyは不要。空のBasic envでもCaddyは起動するが、
-Authelia未起動時の12ゲートは502となる。復旧でDaguのゲートを外す場合はbuiltinへ同時に戻す。
+Authelia未起動時の12ゲートは502となる。復旧でDaguのゲートを外す場合は
+builtinへ同時に戻す。rollbackと再開の順序は[Authelia運用](authelia.md#idpcaddyが停止したとき)に従う。
 
 現在の定義は`edge dns authelia samba stashpad-prod stashpad-staging sillytavern open-webui searxng sparkdash hf-downloader homepage monitoring`の
 13 projects / 14 servicesで、停止順はその逆である。

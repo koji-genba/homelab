@@ -142,7 +142,7 @@ ssh deploy@192.168.10.101 sudo env HOMELAB_FORCE_RECREATE=true /usr/local/sbin/h
 | --- | --- | --- |
 | `docker compose ps`がhealthy | `ssh deploy@192.168.10.101 sudo docker compose --project-name homelab-searxng --env-file /etc/homelab/compose.env -f /opt/homelab/files/services/compose/searxng/compose.yaml ps` | 2026-10-10 確認済み（2 serviceともhealthy、SearXNGはuid 977） |
 | `searxng.env`の生成 | `ssh deploy@192.168.10.101 sudo ls -l /etc/homelab/secrets/searxng.env`（`root:root 0600`） | 2026-10-10 確認済み（`root:root 0600`、64文字の16進） |
-| SearXNGのFQDN | `curl -sI https://searxng.kojigenba-srv.com`（信頼networkから200、他から403） | 2026-10-10 確認済み（`/`と`/healthz`が200、Let's Encrypt証明書）。信頼network外からの403は未確認 |
+| SearXNGのFQDN | `curl -sI https://searxng.kojigenba-srv.com`（信頼networkの未ログインはauthへ302、他から403） | 2026-10-10 確認済み（ゲート導入前の記録。`/`と`/healthz`が200、Let's Encrypt証明書）。信頼network外からの403は未確認 |
 | MCPのFQDN | `curl -s https://mcp-searxng.kojigenba-srv.com/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}'` | 2026-10-10 確認済み（`initialize`が200、`searxng_web_search`の`tools/call`が結果を返す、`web_url_read`は`http://adguard:3000/`を拒否） |
 | Gatusの`SearXNG`と`SearXNG MCP`がgreen | `https://status.kojigenba-srv.com` | 2026-10-10 確認済み（全13 endpointがsuccess） |
 | AdGuard rewrite | `nslookup searxng.kojigenba-srv.com 192.168.10.101`と`mcp-searxng`も同様（`100.86.147.127`を返す） | 2026-10-10 確認済み（両方`100.86.147.127`） |

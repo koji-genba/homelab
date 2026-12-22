@@ -310,7 +310,7 @@ Apps VM自体はhost resolverに公開DNS（`apps_upstream_dns_servers`）を使
 
 ## ゲートとnoneへの切替
 
-Authelia基盤のAnsible適用後にゲートを反映する。`edge`と`hf-downloader`の通常reconcileで切り替わり、
+Authelia基盤のAnsible適用後にゲートを反映する。`authelia`・`edge`・`hf-downloader`の通常reconcileで切り替わり、
 追加applyは不要。再作成で取得が中断するため静かな時間を選ぶ。旧builtin管理者のいるnamed volumeを
 そのまま使い、削除・初期化はしない。`authelia_session`は検証後に除去し、アプリCookieは保持する。
 `POST /api/v1/auth/(setup|login|change-password)`は許可リストから除き403にする。

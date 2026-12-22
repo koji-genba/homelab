@@ -21,9 +21,27 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / 'files/services/compose'
-GATED = set('homepage status searxng elastiflow sparkdash dns hf-downloader '
-            'sillytavern prod staging prod.stashpad staging.stashpad'.split())
-UNGATED = {'auth', 'openwebui', 'hermes', 'mcp-searxng'}
+# Every site and the application addresses it may proxy to.
+GATED = {
+    'homepage': 'homepage:3000',
+    'status': 'gatus:8080',
+    'searxng': 'searxng:8080',
+    'elastiflow': '192.168.10.103:5601',
+    'sparkdash': 'sparkdash:5555',
+    'dns': 'adguard:3000',
+    'hf-downloader': 'hf-downloader:8080',
+    'sillytavern': 'sillytavern:8000',
+    'prod': 'stashpad-prod:8080',
+    'staging': 'stashpad-staging:8080',
+    'prod.stashpad': 'stashpad-prod:8080',
+    'staging.stashpad': 'stashpad-staging:8080',
+}
+UNGATED = {
+    'auth': 'authelia:9091',
+    'openwebui': 'open-webui:8080',
+    'hermes': '192.168.10.104:9120',
+    'mcp-searxng': 'mcp-searxng:3000',
+}
 IDENTITY = {'Remote-User': 'fixture', 'Remote-Groups': 'admins',
             'Remote-Email': 'fixture@example.invalid', 'Remote-Name': 'Fixture'}
 PREFIX = f'homelab-gate-{os.getpid()}-{secrets.token_hex(3)}'
@@ -63,24 +81,55 @@ def require(value):
     assert value
 
 
-def sites(source):
-    return dict(re.findall(r'^([\w.-]+)\.kojigenba-srv\.com \{\n(.*?)^\}',
-                           source, re.M | re.S))
+def proxies(routes, gated=False, trusted=False):
+    """Walk adapted routes in order; return (app proxies, gated afterwards).
+
+    Each app proxy is (dial, gated, trusted): whether an unconditional
+    forward_auth ran before it and whether remote_ip encloses it. A gate inside
+    a route with a matcher does not count for the routes after it.
+    """
+    found = []
+    for route in routes:
+        match = route.get('match', [])
+        inside = gated
+        limited = trusted or bool(match) and all('remote_ip' in m for m in match)
+        for handler in route.get('handle', []):
+            kind = handler['handler']
+            if kind == 'subroute':
+                nested, inside = proxies(handler['routes'], inside, limited)
+                found += nested
+            elif kind == 'reverse_proxy':
+                dials = [upstream['dial'] for upstream in handler['upstreams']]
+                if handler.get('rewrite', {}).get('uri') == '/api/authz/forward-auth':
+                    assert dials == ['authelia:9091'], dials
+                    inside = True
+                else:
+                    found += [(dial, inside, limited) for dial in dials]
+            else:
+                # An unknown handler may serve content; review it, then add it.
+                assert kind in ('headers', 'static_response'), kind
+        if not match:
+            gated = inside
+    return found, gated
 
 
 def check_inventory(source, adapted):
-    # Inspect the actual adapted routing tree too: a forgotten import, missing
-    # network matcher, wildcard/multi-address or new site cannot silently pass.
-    expected = GATED | UNGATED
-    actual = []
+    # Inspect the adapted routing tree of the production Caddyfile: a new site,
+    # a wrong upstream or a path served before the gate cannot silently pass.
+    actual = {}
     for server in adapted['apps']['http']['servers'].values():
-        for route in server.get('routes', []):
-            for match in route.get('match', []):
-                actual.extend(match.get('host', []))
-    assert sorted(actual) == sorted(f'{s}.kojigenba-srv.com' for s in expected), actual
-    assert set(sites(source)) == expected
-    for site, body in sites(source).items():
-        assert ('import authelia_gate' in body or 'import gated_app' in body) == (site in GATED), site
+        assert 'errors' not in server
+        for route in server['routes']:
+            hosts = [host for match in route['match'] for host in match['host']]
+            assert len(hosts) == 1 and hosts[0] not in actual, hosts
+            actual[hosts[0]] = set(proxies(route['handle'][0]['routes'])[0])
+            assert len(route['handle']) == 1, hosts
+    assert set(actual) == {f'{site}.kojigenba-srv.com' for site in {**GATED, **UNGATED}}, set(actual)
+    for site, dial in GATED.items():
+        assert actual[f'{site}.kojigenba-srv.com'] == {(dial, True, True)}, (site, actual)
+    for site, dial in UNGATED.items():
+        found = actual[f'{site}.kojigenba-srv.com']
+        assert {(d, gated) for d, gated, _ in found} == {(dial, False)}, (site, found)
     assert 'basic_auth' not in source
     # The decision to omit the Agent /search bypass depends on these settings.
     agent = ROOT / 'files/infrastructure/ansible/agent/roles/agent_stack/templates/config.yaml.j2'
@@ -89,14 +138,14 @@ def check_inventory(source, adapted):
     assert re.search(r'^    - web$', disabled, re.M)
     assert 'agent_stack_mcp_searxng_url' in config and 'searxng_web_search' in config
     assert 'remote_ip 192.168.10.104' not in source
-    print('Exact site/gate inventory and disabled Agent web toolset: ok', flush=True)
+    print('Exact site/upstream/gate inventory and disabled Agent web toolset: ok', flush=True)
 
 
 def main():
     start = time.monotonic()
     containers, volumes, network_created = [], [], False
     network = PREFIX + '-net'
-    with tempfile.TemporaryDirectory(prefix='idp118g-') as directory:
+    with tempfile.TemporaryDirectory(prefix='homelab-gate-') as directory:
         work = Path(directory)
         work.chmod(0o755)
 
@@ -238,9 +287,9 @@ def main():
             docker('run', '--rm', '--name', PREFIX + '-validate', '--network', 'none',
                    '-v', f'{COMPOSE}/edge/Caddyfile:/etc/caddy/Caddyfile:ro', *env,
                    imgs['edge'], 'caddy', 'validate', '--config', '/etc/caddy/Caddyfile')
-            adapted = json.loads(docker('run', '--rm', '--name', PREFIX + '-adapt',
-                                        '--network', 'none', *mount, *env, imgs['edge'],
-                                        'caddy', 'adapt', '--config', '/etc/caddy/Caddyfile'))
+            adapted = json.loads(docker('run', '--rm', '--name', PREFIX + '-adapt', '--network', 'none',
+                                        '-v', f'{COMPOSE}/edge/Caddyfile:/etc/caddy/Caddyfile:ro', *env,
+                                        imgs['edge'], 'caddy', 'adapt', '--config', '/etc/caddy/Caddyfile'))
             check_inventory(source, adapted)
             run('caddy', imgs['edge'], [*mount, *env, '-p', '127.0.0.1::443',
                                       '--tmpfs', '/data', '--tmpfs', '/config',
@@ -270,6 +319,8 @@ def main():
                     'Cookie': 'app=one',
                     'Authorization': 'Basic ' + base64.b64encode(b'fixture:fixture-password').decode()})
                 assert status == 302, (site, status)
+                for path in ('/', '/api/x', '/ws', '/assets/x.js', '/manifest.webmanifest'):
+                    assert request(site, path)[0] == 302, (site, path)
                 assert len(hits()) == before, site
                 for cookies, expected in [(cookie, None), (cookie + '; app=one', 'app=one'),
                                           ('a=1; ' + cookie + '; b=2', 'a=1; b=2'),
@@ -281,7 +332,8 @@ def main():
                     assert status == 200, (site, status, data)
                     upstream = json.loads(data)['headers']
                     assert all(upstream.get(k) == v for k, v in IDENTITY.items()), upstream
-                    assert upstream.get('Cookie') == expected, upstream
+                    # AdGuard prefers even a stale session cookie to Basic.
+                    assert upstream.get('Cookie') == (None if site == 'dns' else expected), upstream
                     # Empty env startup is valid; reload below supplies the real
                     # synthetic values for the overwrite checks.
                     assert upstream.get('Authorization') == ('Basic' if site in ('dns', 'sillytavern')
@@ -307,7 +359,7 @@ def main():
                     assert json.loads(data)['headers']['Authorization'] == 'Basic ' + basic[var]
             print('AdGuard/SillyTavern Basic injection and client Authorization overwrite: ok', flush=True)
 
-            for site in UNGATED - {'auth'}:
+            for site in sorted(UNGATED.keys() - {'auth'}):
                 for cookies, expected in [(cookie, None), ('a=1; ' + cookie + '; b=2', 'a=1; b=2'),
                                           ('app=one', 'app=one'), ('', None)]:
                     status, _, data = request(site, headers={**fake, 'Cookie': cookies})
@@ -329,7 +381,7 @@ for site in %r:
  c.sock=ssl._create_unverified_context().wrap_socket(socket.create_connection(('fixture-caddy',443)),server_hostname=c.host)
  c.request('GET','/__echo',headers={'Host':site+'.kojigenba-srv.com','X-Forwarded-For':%r})
  r=c.getresponse(); assert r.status==403,(site,r.status); r.read(); c.close()
-''' % (sorted(GATED | {'hermes', 'mcp-searxng'}), gateway)
+''' % (sorted([*GATED, 'hermes', 'mcp-searxng']), gateway)
             docker('exec', PREFIX + '-upstream', '/opt/hf/bin/python', '-c', probe)
             print('All restricted sites: untrusted peer + forged XFF denied: ok', flush=True)
 

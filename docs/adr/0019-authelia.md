@@ -94,14 +94,15 @@ session失効を確認した。WebAuthnの実デバイス登録、実機への�
 ## 2026-12-23 ゲート実装の補足
 
 採用済みの方式に従い、homepage、status、searxng、elastiflow、sparkdash、dns、hf-downloader、
-sillytavernとstashPadの4名にtrusted networks制限とCookieSessionゲートを置く。
+sillytavernとstashPadの4 siteにtrusted networks制限とCookieSessionゲートを置く。
 Homepage・GatusのCaddy Basicを除き、AdGuard/SillyTavernはゲート後に配布済みBasicを上書き注入する。
 identity除去・認可・session cookie除去・転送の順序はrouteで固定する。
 Open WebUI・Hermes・mcp-searxngもsession cookieを転送せず、authだけは維持する。
+AdGuardは古い`agh_session`をBasicより優先するため、dnsだけはCookieを全部除く。
 
 Hermesの内蔵web toolsetはrepo設定で無効なので、SEARXNG_URL用の送信元例外を置かない。
 Homepage検索はブラウザ遷移のみで変更しない。Gatusはtrusted networks外なので、
 403を認証ゲートの動作確認とは扱わない。既存TLS・dead-man監視の目的を維持し、
 ゲートの遮断は実Autheliaを使うローカル回帰検証へ含める。
-基盤PR #310のansible-apply完了後にmergeし、edgeとhf-downloaderのreconcileだけで反映する。
+基盤PR #310のansible-apply完了後にmergeし、authelia・edge・hf-downloaderのreconcileだけで反映する。
 緊急時のゲート解除は[運用手順](../operations/authelia.md)に従い、Daguをnoneのまま露出させない。

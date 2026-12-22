@@ -77,6 +77,10 @@ dns.kojigenba-srv.com {
 	handle @trusted {
 		route {
 			import authelia_gate
+			# AdGuard ignores Basic whenever agh_session is present, even an
+			# expired one, and never clears it. It uses no other cookie, so drop
+			# them all; otherwise old browsers land on its own login page.
+			request_header -Cookie
 			reverse_proxy adguard:3000 {
 				# Quoting keeps an empty pre-apply value syntactically valid.
 				header_up Authorization "Basic {$ADGUARD_BASIC_AUTH}"
