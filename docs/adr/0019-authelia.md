@@ -121,7 +121,7 @@ Homepage検索はブラウザ遷移のみで変更しない。Gatusはtrusted ne
 
 - Open WebUIはemail一致で既存アカウントへ結合し、自動登録は無効のままにする。
   メールアドレスの正本がSOPSで、providerがAutheliaだけなので、一致による乗っ取りは起きない。
-  パスワードログインは、本番でOIDCを確認してから[手順](../operations/open-webui.md#パスワードログインを止める)に従って止める。
+  パスワードのフォームは、本番でOIDCを確認した後、2026-12-23に[手順](../operations/open-webui.md#パスワードログインを止める)で止めた。
 - Proxmoxはrealm・user・ACLを`openid_realm` roleで管理する。既定のrealmは変えない。
   [手順](../operations/proxmox-host-recovery.md#autheliaでのweb-uiログイン)
 - HermesはID tokenだけを読むため、`preferred_username`・`name`・`email`をID tokenに入れる。
