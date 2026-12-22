@@ -2,8 +2,11 @@
 set -eu
 
 python3 <<'PY'
+import os
 import pathlib
 import re
+import subprocess
+import tempfile
 
 import jinja2
 import yaml
@@ -179,48 +182,55 @@ env.tests["match"] = lambda value, pattern: re.match(pattern, value) is not None
 env.filters["regex_escape"] = re.escape
 
 # Bind-mounted input changes must refresh Hermes even when Compose's service
-# definition is unchanged. Keep its network-namespace consumer in the same up.
-recreate_name = "Recreate Hermes and the CDP tunnel"
-for filename, names in (
-    ("config.yml", (
-        "Render the Hermes configuration", "Render the Hindsight plugin configuration",
-        "Seed the Hermes persona when absent", "Seed the shipped skills when absent")),
-    ("ssh_keys.yml", (
-        "Generate the Runner terminal identity", "Generate the CDP tunnel identity",
-        "Pin the Runner host key for the CDP tunnel",
-        "Pin the Runner host key for the Hermes terminal backend")),
-):
-    for name in names:
-        assert task("agent_stack", name, filename)["notify"] == recreate_name, name
+# definition is unchanged, and even after an apply that failed in between: the
+# stamp comes from the files, never from a notification that a failure can lose.
+config_tasks = tasks("agent_stack", "config.yml")
+assert not (roles / "agent_stack/handlers").exists()
+assert not [t["name"] for f in ("config.yml", "ssh_keys.yml") for t in tasks("agent_stack", f) if "notify" in t]
 assert task("agent_stack", "Render the Hermes configuration", "config.yml")["ansible.builtin.template"]["mode"] == "0640"
-for name in ("Install the Agent Compose project definition", "Render the non-secret Compose environment"):
-    assert task("agent_stack", name, "config.yml")["notify"] == "Restart the Agent stack"
 for name, module in (("Seed the Hermes persona when absent", "ansible.builtin.template"),
                      ("Seed the shipped skills when absent", "ansible.builtin.copy")):
     assert task("agent_stack", name, "config.yml")[module]["force"] is False
-handlers = yaml.safe_load((roles / "agent_stack/handlers/main.yml").read_text())
-assert [h["name"] for h in handlers] == ["Restart the Agent stack", recreate_name]
-assert handlers[0]["ansible.builtin.command"]["argv"] == [
-    "{{ agent_stack_helpers_dir }}/homelab-agent-compose-up"]
-expression_argv = handlers[1]["ansible.builtin.command"]["argv"].strip()[2:-2]
-render_argv = env.compile_expression(expression_argv)
-context = dict(defaults, agent_stack_project_name="fixture",
-               agent_stack_project_dir="/fixture/project", agent_stack_env_file="/fixture/compose.env",
-               agent_stack_secrets_dir="/fixture/secrets")
-prefix = [env.from_string(value).render(**context) for value in defaults["agent_stack_compose_argv_prefix"]]
-for timeout in (defaults["agent_stack_compose_wait_timeout"], 37):
-    argv = render_argv(agent_stack_compose_argv_prefix=prefix, agent_stack_compose_wait_timeout=timeout)
-    assert argv == prefix + ["up", "-d", "--no-deps", "--force-recreate", "--wait",
-                             "--wait-timeout", str(timeout), "hermes", "cdp-tunnel"], argv
-# A Compose change already recreates both containers with the new inputs.
-recreate = env.compile_expression(handlers[1]["when"].replace("intersect(", "select('in', ").replace("| length", "| list | length"))
-for before, after, expected in (
-    (["a", "b"], ["a", "b"], True), (["a", "b"], ["a", "c"], True),
-    (["a", "b"], ["c", "d"], False), ([], ["c", "d"], False)):
-    assert recreate(agent_stack_hermes_before={"stdout_lines": before},
-                    agent_stack_hermes_after={"stdout_lines": after}) == expected
+stamp = task("agent_stack", "Read the modification times of the Hermes start inputs", "config.yml")
+order = [next(i for i, t in enumerate(config_tasks) if t["name"] == name) for name in (
+    "Render the Hermes configuration", "Render the Hindsight plugin configuration",
+    "Synchronize the repository-managed coding skills", stamp["name"],
+    "Render the non-secret Compose environment", "Install the Agent Compose project definition")]
+assert order == sorted(order), order
+env.filters["regex_replace"] = lambda value, pattern, new: re.sub(pattern, new, value)
+render_argv = env.compile_expression(stamp["ansible.builtin.command"]["argv"].strip()[2:-2])
+with tempfile.TemporaryDirectory() as directory:
+    data, ssh = pathlib.Path(directory, "hermes"), pathlib.Path(directory, "ssh")
+    managed = defaults["agent_stack_managed_skills"]
+    inputs = [data / "config.yaml", data / "hindsight/config.json", ssh / "id_ed25519",
+              ssh / "cdp_tunnel_ed25519", ssh / "known_hosts",
+              *(data / "skills" / name / "SKILL.md" for name in managed)]
+    # Owned by Hermes or ssh once seeded: their edits must not recreate it.
+    runtime = [data / "SOUL.md", data / "skills/weekly-review/SKILL.md", data / ".ssh/known_hosts"]
+    for path in inputs + runtime:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("a")
+    argv = render_argv(agent_stack_hermes_data_dir=str(data), agent_stack_ssh_key_dir=str(ssh),
+                       agent_stack_managed_skills=managed)
+
+    def read_stamp():
+        return sorted(subprocess.run(argv, check=True, capture_output=True, text=True).stdout.splitlines())
+
+    before = read_stamp()
+    assert len(before) == len(inputs), before
+    for path in inputs + runtime:
+        os.utime(path, (1, 1))
+        after = read_stamp()
+        assert (after != before) == (path in inputs), path
+        before = after
 compose = yaml.safe_load((repo / "files/services/agent/stack/compose.yaml").read_text())
 assert compose["services"]["cdp-tunnel"]["network_mode"] == "service:hermes"
+# The pair shares a network namespace, so both carry the stamp; nothing else does.
+assert {name for name, service in compose["services"].items() if "HERMES_INPUTS_STAMP" in str(service)} == {
+    "hermes", "cdp-tunnel"}
+for name in ("hermes", "cdp-tunnel"):
+    assert compose["services"][name]["labels"] == {
+        "homelab.hermes-inputs": "${HERMES_INPUTS_STAMP:?set HERMES_INPUTS_STAMP}"}
 
 # Render schema 54 with real group variables and role defaults (no bundle).
 import json
@@ -290,7 +300,7 @@ print("Agent Webapp: schema, proxy, raw auth env and invalid bundle values passe
 for service in ("hindsight", "reranker"):
     assert not compose["services"][service].get("volumes"), service
 assert compose["services"]["embedding"]["volumes"][0]["read_only"] is True
-print("Agent bind-mounted config: notifications, handler order and scoped recreate argv passed")
+print("Agent bind-mounted config: input stamp, task order and scoped labels passed")
 
 filter_scan = env.compile_expression(expression.strip()[2:-2])
 validators = [env.compile_expression(check) for check in checks]

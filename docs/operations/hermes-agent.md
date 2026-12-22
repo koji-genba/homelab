@@ -450,15 +450,24 @@ role `agent_stack`がテンプレートから描画する。週次振り返りcr
 runtime側で変わった内容は次回applyで戻る。Webappの設定画面でcontext等を変更しても、次の
 `make ansible-apply-agent`で上書きされる。「コンテキストウィンドウ」に0（自動検出）を保存しても、
 上流の不具合で既存値が復活して元の値に戻る（2026-11-05確認）。DGXの`/v1/models`は長さを返さないため、
-自動検出には頼れない。`config.yaml` / `hindsight/config.json`の変更時はhandler
-`Recreate Hermes and the CDP tunnel`が`up -d --no-deps --force-recreate --wait`で両サービスを再作成する。
-Hermesのimageは起動のたびに`config.yaml`を`chmod 640`するため、Ansibleも0640で置く（0600だと再起動のたびに差分になる）。待機上限は起動helperと同じ`agent_stack_compose_wait_timeout`（既定600秒）。`cdp-tunnel`はHermesの
-network namespaceを共有するため、必ず一緒に再作成する。SSH鍵の生成・Runnerのknown_hostsの変更と、
-`SOUL.md` / 同梱skillsの不足分をseedした場合も同じhandlerへ通知する。SSHは新規接続時に鍵とknown_hostsを
-読むが、CDP tunnelは認証済み接続を保持するため、変更時に接続を張り直す。
-Compose定義・非secret環境の変更用handler `Restart the Agent stack`（通常の`up -d --wait`）は先に実行する。
-両方が通知されるとHermesが二度再作成される場合があるが、bind先の永続データ・SSH鍵は保持する。
-再作成は実行中の会話に影響するため、設定変更のapplyは保守時に行う。同じ内容・属性なら再作成は通知されない。
+自動検出には頼れない。
+Hermesのimageは起動のたびに`config.yaml`を`chmod 640`するため、Ansibleも0640で置く（0600だと再起動のたびに差分になる）。
+
+起動時に読むファイルの変更は、Compose自身が検出する（**本番未反映**）。Composeはbind mountの中身を見ないため、
+`tasks/config.yml`が対象ファイルの更新時刻から値を1つ作って`compose.env`の`HERMES_INPUTS_STAMP`に書き、`hermes`と
+`cdp-tunnel`のlabelに入れる。値が変われば`tasks/stack.yml`の`up -d --wait`が両方を1回だけ再作成する。
+applyが途中で失敗しても、次のapplyが動いているコンテナのlabelとの差を見つけるので、古い設定のまま残らない。
+
+- 対象: `config.yaml`、`hindsight/config.json`、`runner-*` skill、SSH鍵2本、CDP tunnel用の`known_hosts`。
+  同梱skillは名前だけを含めるため、新しいskillを足したときに1回再作成する。
+- 対象外: Hermesやsshが書き換えるもの（`SOUL.md`、`force: false`のskillの中身、`~/.ssh/known_hosts`）。`hermes.env`の変更は
+  Composeが`env_file`として検出する。
+- 内容が同じでもファイルが書き直されると再作成する。Webapp等で設定を保存した後のapplyが当たる。
+- `cdp-tunnel`はHermesのnetwork namespaceを共有し、認証済みのSSH接続を保持するため、必ず一緒に再作成する。
+
+待機上限は`agent_stack_compose_wait_timeout`（既定600秒）。bind先の永続データ・SSH鍵は保持する。
+再作成は実行中の会話に影響するため、設定変更のapplyは保守時に行う。
+この仕組みを入れる最初のapplyでは、labelが付くためHermesとcdp-tunnelを1回再作成する。
 Hindsight本体は設定ファイルをbind mountせず、環境変数の変更は通常の`up`で反映する。embeddingのbind mountは
 revision固定のモデルcacheで、モデル変更はComposeの引数へ反映される。rerankerのモデルはimage同梱である。
 `SOUL.md`以降に蓄積するデータ（`USER.md`/`MEMORY.md`、sessions、ユーザーが追加したskills/cron）は
@@ -1008,7 +1017,7 @@ Runner の実体は `/srv/agent-work/share`。inbox/outbox は約束で、権限
 大きい成果物を Runner ローカルへ置いたままにしない。詳細は [共有運用](hermes-share.md)。
 
 新 `hermes-share` skill は既存の skills tree の再帰 copy で配布される。`force: false` は
-既存ファイルを保護し、新ファイルは追加する。初回追加で Hermes と CDP tunnel の再作成 handler が走る。
+既存ファイルを保護し、新ファイルは追加する。初回追加で Hermes と CDP tunnel を再作成する。
 会話中を避けて `make ansible-apply-agent` を実施する。既存 skill 改訂は自動上書きされない。
 2026-11-05 10:23 JSTにPR branchからapplyし、Agentはok=87 changed=4、Runnerはok=57 changed=5、
 どちらもfailed=0。新skillの配布でHermesとCDP tunnelを再作成し、Hermesはrunningを確認した。
@@ -1199,7 +1208,7 @@ timeout --signal=TERM --kill-after=30s 2m omp --mode json \
 3. 旧 playbook に削除タスクがないため、不要になった `/usr/local/bin/omp`、
    `~hermes-runner/.omp/agent/{config,models}.yml`、Agent 側
    `/srv/agent/hermes/skills/runner-omp` の残存を確認し、本人が管理ファイルだけを撤去する。
-   skill の撤去後は `Recreate Hermes and the CDP tunnel` handler と同じ Compose コマンドで両サービスを
+   skill の撤去後は「起動・停止・再起動」の `--force-recreate` のコマンドで両サービスを
    再作成する。両 CLI のユーザーデータは保全する。
 4. セッション ID に互換性がない。途中の作業は差分と checkpoint を確認し、続ける CLI を
    指定した新しい計画で開始する。切り替え前の CLI を復元した場合は元の計画とセッションの残存を確認する。
@@ -1715,7 +1724,7 @@ VM に残る変更の提案・合図待ちを明記し、npx/uvx は版固定で
 
 **既存 SOUL は自動更新されない。** `SOUL.md.j2` は汎用の初期版で、Ansible は
 `force: false`。本番の repo 外にある非公開 SOUL に、同節を人が手で追記する必要がある。
-6つの runner skill は repo 管理の同期対象なので apply で更新され、既存 handler により
+6つの runner skill は repo 管理の同期対象なので apply で更新され、
 Hermes と CDP tunnel のコンテナが再作成される。既存会話での遵守は実機未検証。
 
 ### Runner の IaC 外 inventory の変化を通知する（2026-12-13）

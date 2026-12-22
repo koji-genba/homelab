@@ -1,25 +1,7 @@
 ---
-- name: Install the Agent Compose project definition
-  ansible.builtin.copy:
-    src: "{{ agent_stack_compose_src }}"
-    dest: "{{ agent_stack_project_dir }}/compose.yaml"
-    owner: root
-    group: root
-    mode: '0644'
-  notify: Restart the Agent stack
-
-- name: Render the non-secret Compose environment
-  ansible.builtin.template:
-    src: compose.env.j2
-    dest: "{{ agent_stack_env_file }}"
-    owner: root
-    group: root
-    mode: '0600'
-  notify: Restart the Agent stack
-
 # 0640 matches the Hermes image: docker/stage2-hook.sh runs `chmod 640` on
 # config.yaml at every start, so 0600 here made every apply after a restart
-# report a change and, with the recreate handler, restart Hermes again.
+# report a change.
 - name: Render the Hermes configuration
   ansible.builtin.template:
     src: config.yaml.j2
@@ -27,7 +9,6 @@
     owner: "{{ agent_stack_uid }}"
     group: "{{ agent_stack_gid }}"
     mode: '0640'
-  notify: Recreate Hermes and the CDP tunnel
 
 - name: Render the Hindsight plugin configuration
   ansible.builtin.template:
@@ -36,11 +17,9 @@
     owner: "{{ agent_stack_uid }}"
     group: "{{ agent_stack_gid }}"
     mode: '0600'
-  notify: Recreate Hermes and the CDP tunnel
 
 # force=false: the persona is seeded once and afterwards owned by the agent's
 # own curation, so an apply must not clobber edits made in the running service.
-# Refresh Hermes if a missing persona/skill is seeded while it is running.
 - name: Seed the Hermes persona when absent
   ansible.builtin.template:
     src: SOUL.md.j2
@@ -49,7 +28,6 @@
     group: "{{ agent_stack_gid }}"
     mode: '0640'
     force: false
-  notify: Recreate Hermes and the CDP tunnel
 
 - name: Seed the shipped skills when absent
   ansible.builtin.copy:
@@ -60,7 +38,6 @@
     mode: '0644'
     directory_mode: '0750'
     force: false
-  notify: Recreate Hermes and the CDP tunnel
 
 # The existing seed above still preserves local hermes-share/weekly-review edits.
 - name: Synchronize the repository-managed coding skills
@@ -73,13 +50,63 @@
     directory_mode: '0750'
     force: true
   loop: "{{ agent_stack_managed_skills }}"
-  notify: Recreate Hermes and the CDP tunnel
 
 - name: Remove the retired runner-dsh skill
   ansible.builtin.file:
     path: "{{ agent_stack_hermes_data_dir }}/skills/runner-dsh"
     state: absent
-  notify: Recreate Hermes and the CDP tunnel
+
+# Compose cannot see changes inside bind mounts, so label Hermes and the CDP
+# tunnel with a stamp of the inputs they read at start; tasks/stack.yml then
+# recreates them when the running containers predate the inputs, even after an
+# apply that failed in between. Modification times rather than content hashes:
+# they also move when this role reverts an edit Hermes made at runtime, or
+# replaces an older config.yaml that a restore put under the same container, and
+# they carry nothing about the contents. hermes.env is absent because Compose
+# already compares env_file values. Files Hermes or ssh own afterwards (SOUL.md,
+# seeded skills, ~/.ssh/known_hosts) would recreate it on every apply.
+- name: Read the modification times of the Hermes start inputs
+  ansible.builtin.command:
+    argv: >-
+      {{ ['find',
+          agent_stack_hermes_data_dir ~ '/config.yaml',
+          agent_stack_hermes_data_dir ~ '/hindsight/config.json',
+          agent_stack_ssh_key_dir ~ '/id_ed25519',
+          agent_stack_ssh_key_dir ~ '/cdp_tunnel_ed25519',
+          agent_stack_ssh_key_dir ~ '/known_hosts']
+         + (agent_stack_managed_skills | map('regex_replace', '^', agent_stack_hermes_data_dir ~ '/skills/') | list)
+         + ['-type', 'f', '-printf', '%p %T@\\n'] }}
+  register: agent_stack_hermes_inputs
+  changed_when: false
+  check_mode: false
+  # A first --check has not created the files yet.
+  failed_when: agent_stack_hermes_inputs.rc != 0 and not ansible_check_mode
+
+# Rendered before compose.yaml so that a variable the new definition requires is
+# already there if the apply stops between the two.
+- name: Render the non-secret Compose environment
+  ansible.builtin.template:
+    src: compose.env.j2
+    dest: "{{ agent_stack_env_file }}"
+    owner: root
+    group: root
+    mode: '0600'
+  vars:
+    # Seeded skills count by name only: a newly shipped one refreshes Hermes once.
+    agent_stack_shipped_skills: >-
+      {{ query('ansible.builtin.fileglob', agent_stack_skills_src ~ '/*/SKILL.md')
+         | map('dirname') | map('basename') | list }}
+    agent_stack_hermes_inputs_stamp: >-
+      {{ (agent_stack_hermes_inputs.stdout_lines + agent_stack_shipped_skills)
+         | sort | join(' ') | hash('sha256') }}
+
+- name: Install the Agent Compose project definition
+  ansible.builtin.copy:
+    src: "{{ agent_stack_compose_src }}"
+    dest: "{{ agent_stack_project_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: '0644'
 
 - name: Install the Compose wrapper helper
   ansible.builtin.template:

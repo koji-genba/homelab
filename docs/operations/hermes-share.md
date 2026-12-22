@@ -101,8 +101,8 @@ Runner の terminal で mount と目印を確認し、inbox の原本を消さ�
 `agent_stack/tasks/config.yml` は skills tree 全体を Agent の `/srv/agent/hermes/skills/` に再帰 copy し、
 `force: false` で既存ファイルを保つ。新 directory と新ファイルは追加されるので、今回の新 skill も届く。
 隔離した localhost の copy 試験でも、新 skill の追加と既存・改訂済み skill の保持を確認した。
-既存 skill の改訂はこの copy では上書きされない。初回追加の changed は
-`Recreate Hermes and the CDP tunnel` handler を通知し、play 終了時に両 container を force-recreate する。
+既存 skill の改訂はこの copy では上書きされない。初回追加では
+Hermes と CDP tunnel を再作成する（仕組みは [Hermes Agent の設定変更](hermes-agent.md#設定変更)）。
 main merge だけでは Agent に配られない。
 
 小さいファイルは `MEDIA:/srv/agent-work/share/outbox/画像.png` も使える。
