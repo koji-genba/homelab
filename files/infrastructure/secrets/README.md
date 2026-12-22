@@ -242,6 +242,6 @@ DGX担当へは承認済みの秘密情報受け渡し経路で secondary の値
 `runtime.yaml.example`の`authelia`全項目と`adguard.password`をapply前に揃える。
 管理端末でのpreflightが不足・形式不正・OIDC clientの平文/digest不一致を検出すると、host変更前に停止する。
 AutheliaのOIDC鍵・固定subject・3 client digest、Open WebUIの平文secret、CaddyのBasic注入値は
-配布する。OIDC provider・既存サイトのgateは未設定である。
-Proxmox/Hermesの平文は鍵の定義と検証だけで、Apps VMへ配らない。
+配布する。Proxmox/Hermesの平文はApps VMへ配らず、pve1の`openid_realm` roleとAgentの`agent_stack` roleが
+このbundleから管理端末で抽出して配る。交換手順は[Authelia運用](../../../docs/operations/authelia.md#client-secretの交換)を参照する。
 AdGuardの平文と既存bcryptの一致は管理端末のlibcryptで検証する。

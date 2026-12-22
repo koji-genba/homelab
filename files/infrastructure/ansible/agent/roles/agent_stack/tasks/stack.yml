@@ -1,4 +1,12 @@
 ---
+# config.yml has already rendered every Hermes input. A container that this
+# start creates reads them, so the handler needs to replace only survivors.
+- name: Record the running Hermes containers before the stack starts
+  ansible.builtin.command:
+    argv: "{{ agent_stack_compose_argv_prefix + ['ps', '--quiet', 'hermes', 'cdp-tunnel'] }}"
+  register: agent_stack_hermes_before
+  changed_when: false
+
 - name: Start the Agent Compose stack
   ansible.builtin.command:
     argv:
@@ -8,6 +16,12 @@
     'Started' in agent_stack_up.stdout
     or 'Created' in agent_stack_up.stdout
     or 'Recreated' in agent_stack_up.stdout
+
+- name: Record the running Hermes containers after the stack starts
+  ansible.builtin.command:
+    argv: "{{ agent_stack_compose_argv_prefix + ['ps', '--quiet', 'hermes', 'cdp-tunnel'] }}"
+  register: agent_stack_hermes_after
+  changed_when: false
 
 - name: Record that the Agent stack is running
   ansible.builtin.set_fact:

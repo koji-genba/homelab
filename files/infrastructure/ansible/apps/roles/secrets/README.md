@@ -16,12 +16,11 @@ Autheliaの検証は[validate.yml](tasks/validate.yml)をsiteのpre_tasksから�
 `/etc/homelab/secrets/authelia`は10003:10003 / 0500、配下のfileは0400。
 `session-secret`、`storage-encryption-key`、`users.yml`に加え、OIDC用の`oidc-hmac-secret`、
 `oidc-jwks.pem`、`oidc-subject`、3 clientの`*-client-secret-hash`も配る。
-後段の設定ではtemplate filterの`secret`関数で読み、値をGitへ展開しない。
-OIDC providerは未設定である。
+Autheliaの設定がtemplate filterの`secret`関数などで読み、値をGitへ展開しない。
 
-Open WebUI用の平文secretはroot / 0600の`open-webui.env`へ配るが、Composeではまだ使っていない。
+Open WebUI用の平文secretはroot / 0600の`open-webui.env`へ配り、Open WebUIのComposeが`env_file`で読む。
 Caddyの`edge.env`には`ADGUARD_BASIC_AUTH`と`SILLYTAVERN_BASIC_AUTH`を配るが、注入は未設定である。
 既存inventoryのAdGuard credentialはhashだけなので、`adguard.password`を追加した。
 既存usernameの同じパスワードとbcryptを使う。両アプリのusernameに`:`がある場合は拒否する。管理端末のlibcryptでbcryptとの一致を検証する。
-Proxmox/Hermesの平文client secretは定義・検証だけとし、利用先のpve1/agent rootでOIDC有効化時に配布を追加する。
+Proxmox/Hermesの平文client secretは検証だけを行う。配布はpve1の`openid_realm`とAgentの`agent_stack` roleが受け持つ。
 値の形式・生成方法・復旧手順は[Authelia運用](../../../../../../docs/operations/authelia.md)を参照する。

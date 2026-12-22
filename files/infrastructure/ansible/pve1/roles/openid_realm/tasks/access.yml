@@ -1,0 +1,56 @@
+---
+# autocreate is off, so the user must exist before the first login. The name
+# comes from the Apps bundle and is kept out of the output.
+- name: List Proxmox users
+  ansible.builtin.command:
+    argv: [pveum, user, list, --output-format, json]
+  register: openid_realm_users
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: List Proxmox ACL entries
+  ansible.builtin.command:
+    argv: [pveum, acl, list, --output-format, json]
+  register: openid_realm_acl
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Select missing access entries
+  ansible.builtin.set_fact:
+    openid_realm_user_missing: >-
+      {{ openid_realm_users.stdout | from_json | selectattr('userid', 'equalto', openid_realm_userid) | length == 0 }}
+    openid_realm_acl_missing: >-
+      {{ openid_realm_acl.stdout | from_json
+         | selectattr('type', 'equalto', 'user') | selectattr('ugid', 'equalto', openid_realm_userid)
+         | selectattr('path', 'equalto', '/') | selectattr('roleid', 'equalto', openid_realm.role) | length == 0 }}
+  no_log: true
+
+- name: Report planned access entries
+  ansible.builtin.debug:
+    msg:
+      user: "{{ 'add <Authelia admin>@' ~ openid_realm.name if openid_realm_user_missing else 'present' }}"
+      acl: "{{ 'add ' ~ openid_realm.role ~ ' on /' if openid_realm_acl_missing else 'present' }}"
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - openid_realm_user_missing or openid_realm_acl_missing
+
+- name: Add the Authelia admin as a Proxmox user
+  ansible.builtin.command:
+    argv: [pveum, user, add, "{{ openid_realm_userid }}"]
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - openid_realm_user_missing
+  no_log: true
+
+- name: Grant the administrator role
+  ansible.builtin.command:
+    argv: [pveum, acl, modify, /, --users, "{{ openid_realm_userid }}", --roles, "{{ openid_realm.role }}"]
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - openid_realm_acl_missing
+  no_log: true

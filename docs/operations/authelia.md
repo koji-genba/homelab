@@ -1,6 +1,6 @@
 # Authelia運用
 
-- 状態: 基盤とCaddyゲートをrepoに実装。ゲートの本番反映と実デバイスのパスキー登録は未検証
+- 状態: 基盤は2026-12-22に本番反映し、固定subjectの登録と実デバイスのパスキー登録・ログインを確認済み。Caddyゲート・OIDC clientはrepoに実装し、本番の動作は未検証
 - 対象: `authelia` project、`https://auth.kojigenba-srv.com`
 - 判断: [ADR-0019](../adr/0019-authelia.md)。反映の境界は[アプリのライフサイクル](application-lifecycle.md)
 
@@ -21,14 +21,13 @@ reconcile/rollbackは同じvolumeを再利用し、volume未作成時は起動�
 rollbackは失敗を記録してreconcileのpauseを維持する。
 
 usersはSOPSからAnsibleでrenderする。`password_reset`、`password_change`は無効で、YAMLを正本とする。
-sessionとstorage鍵は`AUTHELIA_*_FILE`で読む。OIDC鍵・digestも配布済みのfileを
+session・storage・OIDC HMACの鍵は`AUTHELIA_*_FILE`で読む。OIDCのRSA鍵・client digestは配布済みのfileを
 `{{ secret "/run/secrets/authelia/oidc-jwks.pem" | mindent 10 "|" | msquote }}`などのtemplate filterで読む。
-providerはclient未定義でのvalidate失敗を避けるため、未設定とする。
+fileが1つでも欠けるとAutheliaは起動しない。clientの設定は[OIDC client](#oidc-client)を参照する。
 
 Caddyのauth siteはLAN/tailnetの既存trusted networksから全pathを許可する。
 それ以外の送信元にはCaddy経由でdiscovery 2種、`/jwks.json`、`/api/oidc/token`、`/api/oidc/userinfo`、
 `/api/oidc/introspection`、`/api/oidc/revocation`だけを許可し、それ以外は403にする。
-OIDCが無効な現在はdiscovery等が404、`/jwks.json`等がSPAのHTMLを返す場合があり、OIDC応答は利用できない。
 これはCaddy経由の制限であり、同じ`homelab_frontend`のcontainerから`authelia:9091`への直接到達は防がない。
 直接接続でもログインは必要である。OIDCの公開endpointでは、discovery/JWKSは公開情報、token等はclient認証やtokenの検証を使う。
 edgeの`env_file`が配布済みの`ADGUARD_BASIC_AUTH`と`SILLYTAVERN_BASIC_AUTH`を読むため、
@@ -36,7 +35,7 @@ edgeの`env_file`が配布済みの`ADGUARD_BASIC_AUTH`と`SILLYTAVERN_BASIC_AUT
 
 ## 初回反映
 
-以下の本番手順は未検証。apply、VM操作、rollbackには明示承認が必要。
+基盤は2026-12-22に本番反映した。digest gateで停止した場合の再作成とrollbackは未検証。apply、VM操作、rollbackには明示承認が必要。
 以下は基盤の初回導入手順。**ゲート設定を含まないPR #310の版を先に反映し、
 そのansible-apply完了とAuthelia起動・Basic注入値の配布を確認してからゲートをmergeする。**
 ゲート導入後の変更を使って、apply前の既存サイト継続を前提にしない。
@@ -55,7 +54,7 @@ edgeの`env_file`が配布済みの`ADGUARD_BASIC_AUTH`と`SILLYTAVERN_BASIC_AUT
    checkout更新前のapplyがdigest gateで停止すると、secret/envのchangedは既に消費され、
    再実行では変更なしと判定されて全projectが再作成されない場合がある。
    checkout更新とapplyの成功後に、`sudo env HOMELAB_FORCE_RECREATE=true /usr/local/sbin/homelab-compose-up all`を実行する。
-   詳細は[SearXNGの初回反映](searxng.md#初回反映)も参照する。
+   詳細は[SearXNGの初回反映](searxng.md#初回反映手順)も参照する。
    pre_tasksで復号・必須鍵・PEM・UUID・client digestの形式と平文との一致を検査する。
    不足時は`Stop before changing services when Authelia secrets are missing or invalid`で
    `Missing or invalid Authelia/OIDC/AdGuard runtime keys...`と停止する。
@@ -82,10 +81,10 @@ edgeの`env_file`が配布済みの`ADGUARD_BASIC_AUTH`と`SILLYTAVERN_BASIC_AUT
 | `authelia.admin.email` | Open WebUIの既存adminと同じメールアドレス。メール一致で既存アカウントへ結合する |
 | `authelia.admin.password_hash` | 同じ版の`authelia crypto hash generate argon2 --variant argon2id`のdigest。対話入力を使う |
 | `authelia.admin.oidc_subject` | `python3 -c 'import uuid; print(uuid.uuid4())'`で一度生成する固定UUIDv4 |
-| `authelia.oidc_clients.open_webui.secret` | `openssl rand -hex 32`。Appsの`open-webui.env`へ配るが、現在はmountしていない |
+| `authelia.oidc_clients.open_webui.secret` | `openssl rand -hex 32`。Appsの`open-webui.env`へ配り、Open WebUIが読む |
 | `authelia.oidc_clients.open_webui.secret_hash` | 上の平文を同版CLIの`crypto hash generate pbkdf2 --variant sha512`へ対話入力したdigest |
-| `authelia.oidc_clients.proxmox.secret` / `secret_hash` | 同様に独立生成。平文は定義・検証だけ。digestはAutheliaへ配る |
-| `authelia.oidc_clients.hermes.secret` / `secret_hash` | 同様に独立生成。平文は定義・検証だけ。digestはAutheliaへ配る |
+| `authelia.oidc_clients.proxmox.secret` / `secret_hash` | 同様に独立生成。平文はpve1の`openid_realm` role、digestはAppsのsecrets roleが配る |
+| `authelia.oidc_clients.hermes.secret` / `secret_hash` | 同様に独立生成。平文はAgentの`agent_stack` role、digestはAppsのsecrets roleが配る |
 | `adguard.password` | 既存`adguard.username`のパスワード。`adguard.password_hash`と必ず同じパスワードにする |
 
 AdGuardは既存inventoryにbcrypt hashしかなく、そこから平文を復元できない。
@@ -95,16 +94,16 @@ Caddyへ配る`ADGUARD_BASIC_AUTH`は`username:password`のBase64で、秘密と
 ゲート通過後、CaddyがAuthorizationへ注入する。SillyTavernも既存のusername/passwordから
 `SILLYTAVERN_BASIC_AUTH`を作ってedge.envへ配布する。両アプリのusernameに`:`がある場合は拒否する。
 
-Proxmoxはpve1 root、Hermesはagent rootが配布先である。Appsへ不要な平文を置かず、
-それぞれのOIDC有効化時に既存の専用secret配布経路に接続する。Apps基盤のsecretは配布済みなので、
+Proxmox/Hermesの平文はApps VMへ配らない。pve1とagentの各roleが、Apps bundleから必要な値だけを
+管理端末で抽出して配る。両方のbundleへ二重に登録しない。Apps基盤のsecretは配布済みなので、
 gate・Open WebUI設定はComposeのreconcileで反映できる。
 
 ## パスキー登録
 
-以下の実デバイス操作は未検証。信頼した端末から
+実デバイスのパスキー登録とログインは本番で確認した（2026-12-22）。信頼した端末から
 `https://auth.kojigenba-srv.com/settings/two-factor-authentication`を直接開き、パスワードでログインして登録する。
 4.39.28はtwo_factor policyがないと登録手段を返さないため、DNS/siteのない未使用名にtwo_factorルールを置く。
-TOTPは無効にする。authのトップを直接開いてログインすると2要素目の画面で止まるが、one_factorのゲートには影響しない。
+TOTPは無効にする。authのトップを直接開いてログインすると2要素目の画面で止まるが、ログイン自体は成立しており、one_factorのゲートとOIDC clientには影響しない。
 `rd`付きのログインは通常どおり戻り先へ進む。user verificationは`required`なので、端末のPIN・生体認証等を利用する。
 本人確認コードの送信を選び、SSHでApps VMの通知fileを確認する。
 
@@ -128,7 +127,7 @@ remember meは30日。4.39.28の標準パスキーUIは、remember meが有効�
 
 ## 固定OIDC subjectの登録
 
-初回・DB再作成後に行う。以下はローカルのダミーDBで確認したCLIを使うが、本番手順は未検証。
+初回・DB再作成後に行う。初回の登録は本番で確認した（2026-12-22）。DB再作成後の登録と`export`での照合は未検証。
 実際のusernameを`<username>`へ指定する。UUIDはSOPSから配布済みのfileを読む。
 
 ```sh
@@ -143,13 +142,78 @@ sudo docker compose --project-name homelab-authelia --env-file /etc/homelab/comp
 既存identifierを上書きするコマンドとして使わない。DBが戻っている場合はまず
 `storage user identifiers export --file /tmp/identifiers.yml`（同じconfig/filter指定）で照合する。
 exportのfileも運用者だけが扱い、不要になれば削除する。
-pairwise等でsectorを変える場合は、このUUIDだけで同一subを保証できない。OIDC有効化時に既存アカウントとの対応を確認する。
+pairwise等でsectorを変える場合は、このUUIDだけで同一subを保証できない。既存アカウントとの対応を確認する。
+
+## OIDC client
+
+| client | 戻り先 | 反映 | アプリ側の手順 |
+| --- | --- | --- | --- |
+| `open-webui` | `https://openwebui.kojigenba-srv.com/oauth/oidc/callback` | reconcile | [Open WebUI](open-webui.md#autheliaでのログイン) |
+| `proxmox` | `https://192.168.10.11:8006`、`https://pve1.kojigenba-srv.com:8006` | pve1のapply | [Proxmox](proxmox-host-recovery.md#autheliaでのweb-uiログイン) |
+| `hermes` | `https://hermes.kojigenba-srv.com/auth/callback` | Agentのapply | [Hermes](hermes-agent.md#authelia-でのログインoidc) |
+
+- 3つともclient secretとPKCE（S256）を必須とし、scopeは`openid profile email`だけを許す。
+- `group:admins`以外は拒否する。判定は`access_control`と独立で、未使用のtwo_factorルールは影響しない。
+- 戻り先は完全一致である。Proxmoxは開いたURLのoriginを送るので、末尾に`/`を付けて登録しない。
+- ID tokenは既定の1時間、`hermes`だけ30日。HermesはID tokenだけを読むため、名前とemailもID tokenに入れる。
+- 同意画面では「Remember Consent」を選んでからACCEPTを押す。以後1年はパスキーまたはパスワードだけで入れる。
+  選ばなければ毎回聞かれる。記録はDBにあり、DBを失うと聞き直す。同意を省く`implicit`は公式が非推奨なので使わない。
+- 利用者を無効にしても、アプリ側の発行済みログインは切れない。端末の紛失や漏えいが疑われるときは、
+  Hermesも[セッションの失効](hermes-agent.md#セッションの失効)を行う。
+- **Autheliaのユーザー名は変えない。** 固定subjectとProxmoxのuserがユーザー名に結び付いている。
+
+### OIDCの反映
+
+1. 固定subjectが登録済みであることを確認する。先にOIDCでログインすると、別のsubjectが自動で作られる。
+   照合に使う`storage user identifiers export`は[固定OIDC subjectの登録](#固定oidc-subjectの登録)を参照する。
+2. mergeするとreconcileが`authelia`と`open-webui`を再作成する。Autheliaの全sessionが切れ、
+   起動までの間は12のゲートが502になる。
+3. 次のコマンドで`https://auth.kojigenba-srv.com`が返ることを確認し、Open WebUIへのログインを試す。
+
+   ```sh
+   curl -fsS https://auth.kojigenba-srv.com/.well-known/openid-configuration | jq -r .issuer
+   ```
+
+4. pve1、Agentの順に、上の表の手順でapplyする。Agentのapplyは実行中のHermesの作業を中断する。
+
+Autheliaが起動しなければ、[共通手順](application-lifecycle.md#rollbackと再開)で`authelia`をOIDC追加前のcommitへ戻す。
+その間も、Open WebUI、Proxmox（`root@pam`）、Hermes（basic）は従来のログインを使える。
+HermesへOIDCでログイン済みのブラウザは、[`/login`を直接開く](hermes-agent.md#authelia-でのログインoidc)。
+
+### OIDCをやめるとき
+
+OIDCを追加した変更のrevertをmergeすると、AutheliaとOpen WebUIはreconcileで戻る。
+Open WebUIの既存のログイン・パスワード・chatは残る。
+HermesはrevertをmergeしたmainからAgentのapply（`make ansible-apply-agent`）を流すまでOIDC設定が残り、
+OIDCでログイン済みのブラウザは[503になる](hermes-agent.md#authelia-でのログインoidc)。
+pve1のrealmなどはrevertでは消えないので、[pve1の片付け](proxmox-host-recovery.md#oidcをやめるときの片付け)を行う。
+この手順は未検証。
+
+### client secretの交換
+
+1. 管理端末で平文とdigestを作り直し、Apps bundleの`secret`と`secret_hash`を一緒に更新する。
+2. `make ansible-apply`でdigestを配り、Autheliaが再作成されてhealthyになったことを確認する。
+   secretの変更なので全projectが再作成され、Open WebUIの平文もここで入れ替わる。
+3. `proxmox`は`make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags openid_realm'`、
+   `hermes`は`make ansible-apply-agent`で平文を配る。
+
+2と3の間は、そのclientの新しいログインだけが失敗する。この手順の本番実施は未検証。
+
+### ログインできないとき
+
+| 症状 | 見るところ |
+| --- | --- |
+| Autheliaの画面で`invalid_request`と`redirect_uri` | 開いたURLが登録した戻り先と違う |
+| アプリへ戻った後に失敗し、Autheliaのlogに`not authorized to use this client` | ユーザーが`admins`に入っていない |
+| アプリへ戻った後に失敗し、token endpointが`invalid_client` | 平文とdigestの組が違う。上の交換手順をやり直す |
+| Open WebUIだけが権限不足と表示する | Autheliaのemailが既存アカウントと違う |
 
 ## パスワード変更・復旧
 
 パスワード変更は管理端末で新しいargon2id hashを作り、SOPSの`authelia.admin.password_hash`を更新して
 Ansibleを適用する。users fileを直接編集しない。全project再作成とsession失効が起きるので利用の少ない時間に行う。
-パスキーを失っても、このパスワードで入り直して再登録する。UIのpassword reset/changeは使えない。
+パスキーを失っても、このパスワードで入り直して再登録する。端末ごと紛失したら、Hermesの[セッションも失効](hermes-agent.md#セッションの失効)させる。
+UIのpassword reset/changeは使えない。
 これらの本番操作は未検証。
 
 DBを失った場合は、まず[Apps VMの週次vzdump復旧](apps-vm-recovery.md)を検討する。
@@ -191,6 +255,8 @@ storage encryption keyも同じものを保持する。復元は停止中にdire
 
 ゲート対象はAuthelia停止時に502でfail closedとなり、再起動すると全sessionが失効する。
 Open WebUI、Hermes、mcp-searxngは対話ゲートを持たないため、それぞれの既存認証・到達制限を使える。
+HermesへOIDCでログイン済みのブラウザは、[`/login`を直接開いて](hermes-agent.md#authelia-でのログインoidc)basicで入る。
+Open WebUIのパスワードログインを止めた後の入り方は[Open WebUIの復旧](open-webui.md#autheliaが使えないとき)を参照する。
 SSH、ProxmoxのLAN IP `https://192.168.10.11:8006/`と`root@pam`、Terraform API tokenはIdPへ依存しない。
 AdGuardは内蔵usersを残し、ElastiFlowはLANの`:5601`経路を残す。
 
@@ -294,7 +360,13 @@ syntheticなAnsible preflightで正常・旧bundle・storage鍵欠落・不正PE
 Caddyの全設定は旧env相当・新secretなしでもvalidateできた。ローカルTLSでauth site経由のログインを確認し、
 当時のCaddy制限の動作を確認した。現在のCaddy制限は送信元subnetに依存せず、上記の公開endpointを許可する。
 fixtureはログイン後の`available_methods`に`webauthn`があり、`totp`がないことも検査する。
-本番への通し適用、パスキー実デバイス登録、週次backupからの復元、各clientのOIDCは未検証。
+OIDCは実際の`configuration.yml`でAutheliaを起動し、issuer・署名鍵・clientの一覧と、3 clientのログインを通しで検査する。
+one_factorでの認可、同意の記憶、client secret、PKCE、token、`admins`以外の拒否を含む。
+設定が読むsecret fileとAnsibleが配るfileの一致も検査し、綴り違いや配布漏れをCIで止める。
+2026-12-23に仮想認証器付きのブラウザで、3 clientともパスワードとパスキーのどちらでも
+2要素目を求められずに戻り先まで進むことを確認した。
+2026-12-22に基盤を本番反映し、固定subjectの登録と実デバイスのパスキー登録・ログインを確認した。
+ゲートとOIDCを含む本番への通し適用、週次backupからの復元、本番でのOIDCログインは未検証。
 
 `make caddy-gate-check`は実Caddyfileのsiteを使い、ローカルCAと2つのLAN upstreamだけを差し替える。
 実Authelia設定と実Dagu image、記録用ダミーupstreamを一度起動し、adapt後の全16 siteとupstreamの完全一致、

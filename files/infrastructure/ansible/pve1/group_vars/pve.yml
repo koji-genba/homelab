@@ -136,3 +136,16 @@ nfs_exports:
         options: rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004
       - client: 192.168.10.105/32
         options: rw,async,no_subtree_check,all_squash,anonuid=10002,anongid=10004
+
+# #118: Proxmox login through Authelia. The client key and the username come
+# from the Apps bundle. PVE fixes username_claim when the realm is created.
+openid_realm_apps_secrets_file: "{{ playbook_dir }}/../../secrets/runtime.sops.yaml"
+openid_realm:
+  name: authelia
+  comment: Authelia
+  issuer_fqdn: auth.kojigenba-srv.com
+  issuer_ip: 192.168.10.101
+  client_id: proxmox
+  username_claim: username
+  scopes: openid profile email
+  role: Administrator

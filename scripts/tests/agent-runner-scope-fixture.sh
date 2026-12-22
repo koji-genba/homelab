@@ -212,6 +212,13 @@ for timeout in (defaults["agent_stack_compose_wait_timeout"], 37):
     argv = render_argv(agent_stack_compose_argv_prefix=prefix, agent_stack_compose_wait_timeout=timeout)
     assert argv == prefix + ["up", "-d", "--no-deps", "--force-recreate", "--wait",
                              "--wait-timeout", str(timeout), "hermes", "cdp-tunnel"], argv
+# A Compose change already recreates both containers with the new inputs.
+recreate = env.compile_expression(handlers[1]["when"].replace("intersect(", "select('in', ").replace("| length", "| list | length"))
+for before, after, expected in (
+    (["a", "b"], ["a", "b"], True), (["a", "b"], ["a", "c"], True),
+    (["a", "b"], ["c", "d"], False), ([], ["c", "d"], False)):
+    assert recreate(agent_stack_hermes_before={"stdout_lines": before},
+                    agent_stack_hermes_after={"stdout_lines": after}) == expected
 compose = yaml.safe_load((repo / "files/services/agent/stack/compose.yaml").read_text())
 assert compose["services"]["cdp-tunnel"]["network_mode"] == "service:hermes"
 
@@ -240,6 +247,9 @@ assert config["webapp"] == dict(enabled=True, host="0.0.0.0", port=9120,
                               public_url="https://hermes.kojigenba-srv.com")
 assert config["dashboard"]["trusted_proxies"] == ["192.168.10.101/32"]
 assert config["dashboard"]["basic_auth"]["session_ttl_seconds"] == 43200
+assert config["dashboard"]["oauth"]["self_hosted"] == dict(
+    issuer="https://auth.kojigenba-srv.com", client_id="hermes", scopes="openid profile email")
+assert "${AUTH_FQDN:?set AUTH_FQDN}:${APPS_VM_LAN_IP:?set APPS_VM_LAN_IP}" in compose["services"]["hermes"]["extra_hosts"]
 assert compose["services"]["hermes"]["ports"] == [
     "${AGENT_WEBAPP_BIND_IP:-192.168.10.104}:${AGENT_WEBAPP_PORT:-9120}:${AGENT_WEBAPP_PORT:-9120}"]
 assert compose["services"]["hermes"]["env_file"][0]["format"] == "raw"
@@ -262,7 +272,14 @@ for auth, expected in ((fixture_auth, True), (dict(fixture_auth, password_hash="
 secrets = dict(discord=dict(bot_token="fixture", allowed_users="0", home_channel="0"),
                dashboard_basic_auth=fixture_auth)
 writer = next(t for t in secret_tasks if t["name"] == "Write the Hermes runtime environment")
-rendered = env.from_string(writer["ansible.builtin.copy"]["content"]).render(agent_stack_secrets=secrets)
+oidc = next(t for t in secret_tasks if t["name"] == "Validate the Hermes OIDC client secret format")
+oidc_check = env.compile_expression(oidc["ansible.builtin.assert"]["that"])
+for value, expected in (("a1" * 32, True), ("", False), ("a1" * 31, False), ("A1" * 32, False)):
+    assert oidc_check(agent_stack_oidc_client_secret={"stdout": value}) == expected
+assert oidc["no_log"] is True
+rendered = env.from_string(writer["ansible.builtin.copy"]["content"]).render(
+    agent_stack_secrets=secrets, agent_stack_oidc_client_secret={"stdout": "a1" * 32})
+assert f"HERMES_DASHBOARD_OIDC_CLIENT_SECRET={'a1' * 32}\n" in rendered
 for key, field in (("USERNAME", "username"), ("PASSWORD_HASH", "password_hash"), ("SECRET", "secret")):
     assert f"HERMES_DASHBOARD_BASIC_AUTH_{key}={fixture_auth[field]}\n" in rendered
 assert writer["no_log"] is True

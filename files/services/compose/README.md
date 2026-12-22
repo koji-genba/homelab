@@ -52,6 +52,8 @@ gate有効時は全serviceが完全な`repo@sha256:<64 hex chars>`参照であ�
 auth以外はアプリへ渡す`authelia_session`だけを除去し、アプリCookieを維持する（dnsだけはCookieを全部除く）。
 非秘密の設定はGitからread-only bindし、users・鍵はAnsibleで配る。SQLiteはAnsible管理のexternal named volumeに置き、
 Ansibleが10003:10003 / 0700へ初期化する。`down -v`では削除されず、未作成なら起動は失敗する。sessionはメモリ内なので、再起動するとログインし直す。
+Open WebUI・Proxmox・HermesはOIDC clientとしてログインに使う（[client一覧](../../../docs/operations/authelia.md#oidc-client)）。
+Open WebUIはclient secretを`${SECRETS_DIR}/open-webui.env`から読む。
 AdGuardとSillyTavernは内蔵Basic認証を残し、ゲート通過後にCaddyがBasicを注入する。sparkDashのBearerはそのまま維持する。
 配布済みedge.envをenv_fileで読むためComposeのenvironment追加は不要。
 旧`GATUS_BASIC_AUTH_*`は残したまま参照せず、空のBasic注入envでもCaddy設定は有効である。
@@ -60,7 +62,7 @@ AdGuardとSillyTavernは内蔵Basic認証を残し、ゲート通過後にCaddy�
 SillyTavernの単一ユーザーデータは維持する。
 Caddyのauth siteはtrusted以外の送信元にはOIDC公開endpointだけを許可する。同じnetworkからAutheliaへの直接到達は防がず、
 その経路でもログインは必要である。edgeに追加の必須envはない。
-`make authelia-config-check`はダミーsecretで公式validateとログイン後の登録手段を検査する。
+`make authelia-config-check`はダミーsecretで公式validate、ログイン後の登録手段、3つのOIDC clientのログインを検査する。
 `make caddy-gate-check`は実Caddyfileと実Authelia・Daguで認証境界、Cookie、allow-list、
 WebSocket/SSE、停止時の遮断、全siteのupstreamとゲート有無の完全一致を検査する。
 

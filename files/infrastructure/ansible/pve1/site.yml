@@ -16,3 +16,13 @@
     - role: nfs_exports
       tags: nfs_exports
     - nut
+
+# A separate play: it needs a running Authelia, and a failure here must not stop
+# the host settings above or skip their handlers.
+- name: Configure the pve1 OpenID login
+  hosts: pve
+  become: false
+  gather_facts: false
+  roles:
+    - role: openid_realm
+      tags: openid_realm

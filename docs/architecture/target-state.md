@@ -178,8 +178,8 @@ NFS/ZFS snapshotやTerraform state-backupには含まれない。
 Autheliaは[ADR-0019](../adr/0019-authelia.md)のログイン基盤として追加する。ユーザーと鍵はSOPS/Ansible、
 非秘密の設定はGit、SQLiteとパスキーはVM内named volumeに置く。週次vzdumpへ含め、DB喪失時は
 パスワードと固定OIDC subjectで復旧する。[Authelia運用](../operations/authelia.md)を参照する。
-12ブラウザsiteにはtrusted networks制限とCookieSessionゲートを置く。OIDCは未設定で、
-Open WebUI・Hermesの内蔵認証と機械用MCP経路を維持する。ゲートの本番反映は未検証。
+12ブラウザsiteにはtrusted networks制限とCookieSessionゲートを置く。Open WebUI・Proxmox・Hermesは
+OIDCでログインし、各アプリの内蔵認証と機械用MCP経路も残す。ゲートとOIDCの本番反映は未検証。
 
 hf-downloaderはDagu + `hf download`でmodel/datasetを順次取得する。
 実行履歴・ログ・キュー・管理者・HF_HOME・ロックはApps VMローカルnamed volumeに置き、backupせず喪失を許容する。

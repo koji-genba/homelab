@@ -60,5 +60,83 @@ notifier:
 ntp:
   # AdGuard on the same VM may not be ready during boot.
   disable_failure: true
-# OIDC provider is unconfigured; its secrets are distributed. Read PEM/digests
-# with the template filter's secret function when enabling clients.
+# HMAC comes from AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE. The secret
+# template function reads the other files; a missing file prevents startup, and
+# then every gated site returns 502. make authelia-config-check covers both.
+identity_providers:
+  oidc:
+    jwks:
+      - algorithm: RS256
+        use: sig
+        key: {{ secret "/run/secrets/authelia/oidc-jwks.pem" | mindent 10 "|" | msquote }}
+    authorization_policies:
+      # Client policies are independent of access_control, including its unused
+      # two_factor rule, so OIDC logins finish after a password or a passkey.
+      admins_only:
+        default_policy: deny
+        rules:
+          - subject: 'group:admins'
+            policy: one_factor
+    claims_policies:
+      # Hermes reads these from the ID token and does not call userinfo.
+      hermes:
+        id_token: [preferred_username, name, email]
+    lifespans:
+      custom:
+        # Hermes ends its login when the ID token expires, and nothing renews it
+        # without offline_access. Disabling a user here does not end it early.
+        hermes:
+          id_token: 30d
+          access_token: 1h
+    clients:
+      # pre-configured asks once and remembers for a year when "Remember
+      # Consent" is ticked. Upstream discourages implicit consent.
+      - client_id: open-webui
+        client_name: Open WebUI
+        client_secret: '{{ secret "/run/secrets/authelia/open-webui-client-secret-hash" }}'
+        public: false
+        authorization_policy: admins_only
+        consent_mode: pre-configured
+        pre_configured_consent_duration: 1y
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris:
+          - https://openwebui.kojigenba-srv.com/oauth/oidc/callback
+        scopes: [openid, profile, email]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: client_secret_basic
+      - client_id: proxmox
+        client_name: Proxmox VE
+        client_secret: '{{ secret "/run/secrets/authelia/proxmox-client-secret-hash" }}'
+        public: false
+        authorization_policy: admins_only
+        consent_mode: pre-configured
+        pre_configured_consent_duration: 1y
+        require_pkce: true
+        pkce_challenge_method: S256
+        # PVE sends window.location.origin: no path and no trailing slash.
+        redirect_uris:
+          - https://192.168.10.11:8006
+          - https://pve1.kojigenba-srv.com:8006
+        scopes: [openid, profile, email]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: client_secret_basic
+      - client_id: hermes
+        client_name: Hermes
+        client_secret: '{{ secret "/run/secrets/authelia/hermes-client-secret-hash" }}'
+        public: false
+        authorization_policy: admins_only
+        claims_policy: hermes
+        lifespan: hermes
+        consent_mode: pre-configured
+        pre_configured_consent_duration: 1y
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris:
+          - https://hermes.kojigenba-srv.com/auth/callback
+        scopes: [openid, profile, email]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: client_secret_basic

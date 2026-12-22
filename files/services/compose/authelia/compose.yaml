@@ -7,6 +7,7 @@ services:
     environment:
       AUTHELIA_SESSION_SECRET_FILE: /run/secrets/authelia/session-secret
       AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE: /run/secrets/authelia/storage-encryption-key
+      AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE: /run/secrets/authelia/oidc-hmac-secret
     volumes:
       # Ansible initializes the volume owner before the non-root service starts.
       - data:/data

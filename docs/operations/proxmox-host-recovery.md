@@ -597,6 +597,64 @@ gateway / ElastiFlow / stashPadDevの6 rootで共用する。稼働中のサー�
 全rootでKeePassXCから`TF_VAR_proxmox_api_token`へ一時注入し、tfvarsには非秘密の値だけを置く。
 snippet転送にはSSH agent経由のpve1 root接続を使う。
 
+## AutheliaでのWeb UIログイン
+
+GUIへのログインにはAutheliaのOIDC realm `authelia`を使える。`root@pam`はAuthelia停止時とroot専用操作のために残し、
+既定のrealmは変えない。方針は[ADR-0019](../adr/0019-authelia.md)を参照する。
+pve1 Ansibleの`openid_realm` roleが次を管理する。値は`group_vars/pve.yml`にある。
+
+- `/etc/hosts`の`192.168.10.101 auth.kojigenba-srv.com`。pve1は公開resolverを使うため、内部名をここで引く。
+- realm `authelia`。`username-claim`は`username`、`autocreate`は無効。client keyはApps bundleの
+  `authelia.oidc_clients.proxmox.secret`を管理端末で抽出し、stdinで渡す。`/etc/pve/domains.cfg`には平文で保存される。
+- user `<Autheliaのadmin username>@authelia`と、`/`の`Administrator`。無いときだけ追加する。
+
+先にAutheliaの`proxmox` clientを有効にする。roleは最初にdiscoveryを読み、Autheliaへ届かなければ何も変えずに止まる。
+
+```sh
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags openid_realm --check --diff'
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags openid_realm'
+```
+
+2回目の反映は`changed=0`になる。VMの再起動、サービスの再起動、NUTの復号は行わない。`root@pam`でのログインも変わらない。
+反映後、GUIのログイン画面でrealm `Authelia`を選び、ログインとVM一覧の表示を確認する。
+client keyを替えるときは、Apps bundleの平文とdigestを更新してAutheliaへ反映してから、同じコマンドを流す。
+
+GUIは開いたURLのoriginをredirect URIとして送る。Autheliaに登録したのは`https://192.168.10.11:8006`と
+`https://pve1.kojigenba-srv.com:8006`だけなので、ほかの名前で開くとAuthelia側で拒否される。
+
+### realmの作り直し
+
+`type`と`username-claim`は作成時に決まり、あとから変更できない。宣言と違うとroleは何も直さずに止まる。
+`pveum realm modify authelia --delete username-claim`は通るが、別の利用者名（`sub`）として扱われるので使わない。
+作り直すときは、`root@pam`でログインできることを確かめてからpve1で次を実行し、上のコマンドで反映する。
+
+```sh
+pveum realm delete authelia
+```
+
+realmを消してもuserとACLは残り、同じ名前で作り直せばそのまま使われる。
+ホストを再構築したときも、同じコマンドでrealm・user・ACLを復元できる。
+Autheliaのユーザー名を変えると別の利用者になる。改名と再利用はしない。
+
+ログインが401になったら、pve1で`journalctl --since -10min | grep 'openid authentication failure'`を見る。
+`no such user`はuserの不足、`Failed to contact token endpoint`はclient keyの不一致かAutheliaへの到達を疑う。
+
+libpve-access-control 9.0.3・9.1.0・9.2.1・9.2.6を入れたコンテナで、realmの作成、再実行の`changed=0`、keyの更新を確認した。
+9.2.6ではcheck mode、型違いでの停止と、APIでのログインも確認した。**実機への反映とGUIからのログインは未検証。**
+
+### OIDCをやめるときの片付け
+
+repoのrevertでは、pve1のrealm `authelia`、user `<Autheliaのユーザー名>@authelia`、`/`の`Administrator` ACL、
+`/etc/hosts`の`auth.kojigenba-srv.com`の行が残る。残っていても`root@pam`に影響はなく、realmでのログインが失敗するだけである。
+消す場合は、`root@pam`でログインできることを確かめ、pve1で次の順に実行する（未検証）。
+
+```sh
+pveum acl delete / --users '<Autheliaのユーザー名>@authelia' --roles Administrator
+pveum user delete '<Autheliaのユーザー名>@authelia'
+pveum realm delete authelia
+sed -i '/^192\.168\.10\.101 auth\.kojigenba-srv\.com$/d' /etc/hosts
+```
+
 ## VM群の復旧
 
 VMごとの再構築性とbackupの方針は[現行アーキテクチャ](../architecture/target-state.md#再構築性とbackupの方針)を参照する。

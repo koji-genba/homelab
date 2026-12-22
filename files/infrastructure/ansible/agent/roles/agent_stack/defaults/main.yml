@@ -55,6 +55,7 @@ agent_stack_timezone: "{{ agent_system_timezone | default('Asia/Tokyo') }}"
 agent_stack_apps_lan_ip: "{{ apps_management_ip | default('192.168.10.101') }}"
 agent_stack_searxng_fqdn: searxng.kojigenba-srv.com
 agent_stack_mcp_searxng_fqdn: mcp-searxng.kojigenba-srv.com
+agent_stack_auth_fqdn: auth.kojigenba-srv.com
 agent_stack_mcp_searxng_url: "https://{{ agent_stack_mcp_searxng_fqdn }}/mcp"
 
 # The single shared inference endpoint (DGX tensorfold serve). No API key, no
@@ -166,6 +167,9 @@ agent_stack_pinned_models:
 # Plaintext schema: files/infrastructure/secrets/agent/runtime.yaml.example.
 # Decrypted on the controller only; the VM never holds the age key.
 agent_stack_runtime_secrets_file: "{{ playbook_dir }}/../../secrets/agent/runtime.sops.yaml"
+# Only the Hermes OIDC client secret is extracted from the Apps bundle, where it
+# is kept next to the digest Authelia uses.
+agent_stack_apps_secrets_file: "{{ playbook_dir }}/../../secrets/runtime.sops.yaml"
 
 # --- Runner VM (Hermes terminal backend over SSH) ----------------------------
 agent_stack_runner_host: "{{ runner_management_ip | default('192.168.10.105') }}"
@@ -285,3 +289,9 @@ agent_stack_webapp_public_url: https://hermes.kojigenba-srv.com
 agent_stack_dashboard_trusted_proxies:
   - "{{ agent_stack_apps_lan_ip }}/32"
 agent_stack_dashboard_session_ttl_seconds: 43200
+# Authelia login next to the basic provider, which stays as the way in while
+# Authelia is down. Without offline_access the 30 d ID token lifetime set in
+# Authelia is the session length: requesting it asks for consent at every login.
+agent_stack_oidc_issuer: "https://{{ agent_stack_auth_fqdn }}"
+agent_stack_oidc_client_id: hermes
+agent_stack_oidc_scopes: openid profile email

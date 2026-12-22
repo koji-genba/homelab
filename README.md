@@ -23,7 +23,7 @@ Proxmox VE 192.168.10.11
 │   ├── Open WebUI
 │   ├── sparkDash (DGX remote monitor)
 │   ├── SearXNG + MCP
-│   ├── authelia (ログイン基盤。既存サイトのゲートは未設定)
+│   ├── authelia (ログイン基盤。12 siteのゲートとOIDC client)
 │   ├── hf-downloader (モデル・データセット取得キュー)
 │   ├── Homepage (サービスリンク集)
 │   └── Gatus + Healthchecks.io dead-man

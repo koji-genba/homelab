@@ -424,9 +424,10 @@ sudo /usr/local/sbin/homelab-agent-compose-up config   # 静的検証のみ
 
 個別操作はhelperと同じcompose引数で行う。`down`はcontainerとnetworkを消すだけで、bind mount先の
 `/srv/agent`配下のデータは消さないが、通常の停止には`stop`を使う。
+env fileはrootしか読めないため、`sudo`を付ける。
 
 ```sh
-docker compose --project-name agent \
+sudo docker compose --project-name agent \
   --env-file /etc/homelab/agent/compose.env \
   --env-file /etc/homelab/secrets/memory-db.env \
   --file /opt/homelab-agent/compose.yaml stop
@@ -527,7 +528,8 @@ Agent VM側の値はrole `agent_stack`が`/etc/homelab/secrets/*.env`へroot 060
 
 - URL は `https://hermes.kojigenba-srv.com`。Apps VM Caddy が TLS を終端し、Agent の
   `192.168.10.104:9120` へ HTTP / WebSocket を中継する。Agent は tailnet 外を維持する。
-- Caddy は `admin_networks` で接続元を制限し、Hermes 同梱の basic provider がフォームログインを提供する。
+- Caddy は `admin_networks` で接続元を制限し、Hermes が Authelia の OIDC と同梱の basic provider でログインを受ける
+  （[Authelia でのログイン](#authelia-でのログインoidc)）。
   Caddy の Basic Auth は重ねない。Apps の Caddy・AdGuard・Homepage・Gatus は PR #180 で反映済み。
 - `dashboard.basic_auth.session_ttl_seconds` は 43200（12時間）。これは access token の更新間隔であり、
   12時間で必ず再ログインする設定ではない。上流 basic provider の refresh token は30日。
@@ -669,6 +671,83 @@ make secrets-decrypt-check-agent
 
 この手順は生成値を画面や shell 履歴へ出さない。共有端末ではプロセス引数の参照権限にも注意する。
 署名 secret の再生成は既存セッションを無効化するため、通常の apply ごとには行わない。
+
+### Authelia でのログイン（OIDC）
+
+`/login` に「Sign in with Self-Hosted OIDC」と basic のフォームの両方を出す。ふだんは Authelia を使い、
+**basic は Authelia が止まったときの入口として残す**。方針は [ADR-0019](../adr/0019-authelia.md)、Authelia 側の設定は [Authelia 運用](authelia.md)を参照。
+
+| 項目 | 値・置き場所 |
+| --- | --- |
+| provider | 上流の `self-hosted`。`config.yaml` の `dashboard.oauth.self_hosted`（issuer・client_id・scopes） |
+| client secret | `hermes.env` の `HERMES_DASHBOARD_OIDC_CLIENT_SECRET`。Apps bundle の `authelia.oidc_clients.hermes.secret` を管理端末で抽出する。Agent bundle には登録しない |
+| callback | `https://hermes.kojigenba-srv.com/auth/callback`（`webapp.public_url` から決まる。Desktop も同じ） |
+| 名前解決 | Hermes コンテナが discovery・JWKS・token を取りに行くため、`extra_hosts` で `auth.kojigenba-srv.com` を Apps の LAN IP に向ける |
+| 許可する利用者 | Hermes に絞り込みは無い。Authelia の client policy で `group:admins` に限る |
+
+- **セッションはログインから30日。** Authelia の `hermes` 用 lifespan で ID token を30日にしており、その期限がそのまま
+  ブラウザと Desktop のセッションになる。basic は使っていれば期限が延びるが、OIDC は延びず、30日ごとにログインし直す。
+  lifespan の変更は、次のログインから効く。
+- `offline_access` は要求しない。Authelia は同意の記憶を保存せず、ログインのたびに同意画面を出す（v0.23.4 と Authelia 4.39.28 で実測）。
+- Authelia や Hermes を再起動・再作成しても、発行済みのセッションは残る。
+- Authelia の停止中は、Hermes が discovery を最後に取得してから1時間で OIDC のセッションが503になる。停止中に Hermes を
+  再起動・再作成すると直ちに503になる。Authelia が戻れば、ログインし直さずに使える。basic はその間も使える。
+- **OIDC でログイン済みのブラウザは、503の間 basic のログイン画面へ自動では移らない。** `/` は
+  `{"detail":"Auth provider 'self-hosted' unreachable"}` を返す。<https://hermes.kojigenba-srv.com/login> を直接開くと
+  basic で入れる（Hermes の再起動後の動作を、ローカルの実 image で確認）。
+- **Authelia で利用者を無効にしても、発行済みのセッションは期限まで使える。** Webapp のログアウトもそのブラウザの cookie を
+  消すだけで、ID token は失効しない。盗難や漏えいが疑われるときは[セッションの失効](#セッションの失効)を行う。
+- `/api/status` は認証不要のままで、Gatus・Homepage の監視は変わらない。Runner の SSH、CDP、cron、Discord はこのログインを通らない。
+- 上流 v0.23.4 の公式 docs は confidential client を未対応と書くが、固定版のコードは対応し、ローカルの結合試験でもログインできた。
+  版を上げるときは、この動作を再確認する。
+
+**Hermes Desktop** は外部ブラウザで Authelia へ進み、Hermes が発行した code を `127.0.0.1` で受け取る。
+Authelia へ loopback の redirect URI を足す必要はない。provider が2つあるので選択画面が出る。
+`native_pkce` を知らない古い Desktop は埋め込みウィンドウのログインになる。HTTP での模擬は成功したが、**実際の Desktop アプリでの接続は未検証**。
+
+#### セッションの失効
+
+ブラウザは、Agent VM で次を実行すると OIDC・basic とも全員が直ちにログアウトする。Desktop は切れない。
+
+```sh
+sudo docker compose --project-name agent \
+  --env-file /etc/homelab/agent/compose.env \
+  --env-file /etc/homelab/secrets/memory-db.env \
+  --file /opt/homelab-agent/compose.yaml exec -u 10000:10000 hermes hermes webapp --sign-out
+```
+
+Desktop を切るには、渡した token の記録を消す。Hermes は記録を起動時から保持し、書き戻すこともあるため、必ず止めてから消す。
+実行中の会話は中断する。
+
+1. 上と同じ `sudo docker compose` の引数で、末尾を `stop hermes cdp-tunnel` にして止める。
+2. `sudo rm /srv/agent/hermes/webapp/native-sign-in-tokens.json`
+3. 同じく `sudo docker compose` の末尾を `up -d --no-deps --force-recreate --wait --wait-timeout 600 hermes cdp-tunnel` にして起動する。
+
+どちらも、先に Authelia で利用者を無効にするか資格情報を替えないと、同じ相手がログインし直せる。
+Authelia の署名鍵を替えても OIDC のセッションは切れるが、全 client に影響し、Hermes には再作成するか最長1時間たつまで効かない。
+上の動作は固定版の Hermes と Authelia 4.39.28 をローカルでつないで確認した。本番の compose 構成での実行は未検証。
+
+#### 反映
+
+反映の前に、Authelia で `hermes` client が有効になっていることを確認する。
+
+```sh
+curl -fsS https://auth.kojigenba-srv.com/.well-known/openid-configuration | jq -r .issuer
+make ansible-apply-agent
+```
+
+`https://auth.kojigenba-srv.com` が表示されれば反映へ進む。apply は Agent と Runner の全体に掛かり、**Hermes と cdp-tunnel を1回再作成する**。
+実行中の会話・ツール・Discord 応答は中断するため、作業の無い時間に行う。Hindsight・memory-db・embedding・reranker は再作成しない。
+
+反映後の確認:
+
+1. `/api/status` の `auth_providers` に `basic` と `self-hosted` がある。
+2. ブラウザで OIDC ログインし、会話できる。使っている Desktop でも、サインアウトして OIDC で入り直せる。
+3. 別のブラウザで basic でもログインできる。
+4. 2回目の `make ansible-apply-agent` が `changed=0`。
+
+OIDC だけが失敗する場合は basic で入り、`/opt/data/logs/dashboard-auth.log` と Authelia のログを見る。
+`invalid_client` なら、Apps bundle の平文と Authelia へ配った digest の組を確認する。
 
 ### 反映と確認（明示承認を得て別途実施）
 
