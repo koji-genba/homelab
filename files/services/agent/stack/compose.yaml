@@ -331,6 +331,10 @@ services:
     # The gateway holds no resident model; 1.5 GiB covers the Python runtime, the
     # HTTP/WebSocket clients and the session caches (spillover would be a bug).
     mem_limit: 1.5g
+    # The Ansible role renders this from the bind-mounted files below, whose
+    # changes Compose cannot see: a new value makes `up` recreate the container.
+    labels:
+      homelab.hermes-inputs: "${HERMES_INPUTS_STAMP:?set HERMES_INPUTS_STAMP}"
     depends_on:
       hindsight:
         condition: service_healthy
@@ -428,6 +432,9 @@ services:
     # Share Hermes' network namespace so `--bind-address 127.0.0.1` lands inside
     # the container and browser.cdp_url=http://127.0.0.1:<port> resolves.
     network_mode: "service:hermes"
+    # Same stamp as Hermes: replace the pair together, and reread the SSH files.
+    labels:
+      homelab.hermes-inputs: "${HERMES_INPUTS_STAMP:?set HERMES_INPUTS_STAMP}"
     environment:
       CDP_TUNNEL_PORT: "${CDP_TUNNEL_PORT:-9222}"
       CDP_RUNNER_TARGET: "${CDP_RUNNER_TARGET:?set CDP_RUNNER_TARGET}"
