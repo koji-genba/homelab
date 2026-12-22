@@ -44,7 +44,7 @@ mainへのpromotion commitが明示的な承認点であり、merge後のdeploy�
 
 ## Ansibleで生成する設定
 
-AdGuard HomeのDNS rule/config、Samba password、Caddy/Gatus/SillyTavern/Healthchecks/sparkDash/hf-downloaderのruntime
+AdGuard HomeのDNS rule/config、Samba password、Caddy/Gatus/SillyTavern/Healthchecks/sparkDash/hf-downloader/Autheliaのruntime
 secretはGit reconcileではなくAnsibleの明示適用対象とする。暗号化bundleの復号確認後に
 次を実行する。
 
@@ -90,8 +90,13 @@ GHCRへの公開後に得たdigestをComposeへ固定する。tagだけのCompos
 Daguの状態はbackup対象外のローカルnamed volumeにあり、喪失時は管理者を作り直して取得を再投入する。
 モデル・データセット本体はai共有に置き、既存どおりsnapshot対象外・再取得可能として扱う。
 
-現在の定義は`edge dns samba stashpad-prod stashpad-staging sillytavern open-webui searxng sparkdash hf-downloader homepage monitoring`の
-12 projects / 13 servicesで、停止順はその逆である。
+Autheliaは新規NFSを要しない。merge → 旧helperのreconcileでcheckout更新 → 新SOPS鍵を揃えて
+`make ansible-apply` → 固定subject・パスキー登録の順とする。apply前でもedgeは新secret/envなしで起動する。
+監視は起動までdownになり得る。pre_tasksのsecret検証をhostサービス変更より前に行い、不足時に停止する。
+詳細と未検証事項は[Authelia運用](authelia.md)を参照する。既存サイトのgateは未設定である。
+
+現在の定義は`edge dns authelia samba stashpad-prod stashpad-staging sillytavern open-webui searxng sparkdash hf-downloader homepage monitoring`の
+13 projects / 14 servicesで、停止順はその逆である。
 
 ## projectの撤去（共通手順）
 
@@ -210,7 +215,7 @@ Debian 13のsystemd 257では、`Type=oneshot`で`Restart=on-failure`を使え�
 依存unitのmount guard自体が先に失敗した場合は、Apps unitの`ExecStart`に到達しない。
 その場合はmount guardのjournalを確認し、原因を解消してからApps unitを起動する。
 
-各起動の上限は90分（12 project × 300秒の待機に、設定検証やimage取得等の時間を加味）。
+各起動の上限は90分（13 project × 300秒の待機に、設定検証やimage取得等の時間を加味）。
 6時間の開始制限枠に初回を含む3回の起動が収まり、4回目が拒否されるとunitは
 `failed`（`start-limit-hit`）のまま残る。制限期間が経過しても起動は自動で再開しない。
 [systemd.unit(5)](https://manpages.debian.org/trixie/systemd/systemd.unit.5.en.html)

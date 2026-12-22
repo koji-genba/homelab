@@ -12,6 +12,13 @@ alerting:
       success-threshold: 2
       send-on-resolved: true
 endpoints:
+  - name: Authelia
+    group: edge
+    url: http://authelia:9091/api/health
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: discord
   - name: Caddy
     group: edge
     url: http://caddy:80

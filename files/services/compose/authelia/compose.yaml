@@ -1,0 +1,45 @@
+services:
+  authelia:
+    # Authelia 4.39.28; OCI multi-arch index (amd64, arm64, arm/v7).
+    image: authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
+    user: "10003:10003"
+    command: [authelia, --config, /config/configuration.yml, --config.experimental.filters, template]
+    environment:
+      AUTHELIA_SESSION_SECRET_FILE: /run/secrets/authelia/session-secret
+      AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE: /run/secrets/authelia/storage-encryption-key
+    volumes:
+      # Ansible initializes the volume owner before the non-root service starts.
+      - data:/data
+      - ./config/configuration.yml:/config/configuration.yml:ro
+      - type: bind
+        source: "${SECRETS_DIR:?set SECRETS_DIR}/authelia"
+        target: /run/secrets/authelia
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - frontend
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:uid=10003,gid=10003,mode=1777,size=64m
+    mem_limit: 1g
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9091/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  data:
+    external: true
+    name: homelab-authelia_data
+
+networks:
+  frontend:
+    name: homelab_frontend
+    external: true

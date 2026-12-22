@@ -4,6 +4,7 @@ set -eu
 python3 <<'PY'
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 import tempfile
@@ -21,10 +22,51 @@ assert 'printf \'%s %s\\n\' "$new_sha" "$project" >>"$pending"' in reconcile
 assert 'mv "$pending_tmp" "$pending"' in rollback
 
 projects = (
-    "edge dns samba stashpad-prod stashpad-staging sillytavern open-webui "
+    "edge dns authelia samba stashpad-prod stashpad-staging sillytavern open-webui "
     "searxng sparkdash hf-downloader homepage monitoring"
 ).split()
 up = (root / "homelab-compose-up.sh.j2").read_text()
+# Keep every lifecycle registration aligned, including reverse shutdown order.
+down = (root / "homelab-compose-down.sh.j2").read_text()
+assert re.search(r'projects="([^"]+)"', down)[1].split() == list(reversed(projects))
+def ordered_loop(source):
+    match = re.search(r'^for project in (.+); do$', source, re.M)
+    assert match, 'missing project loop'
+    return match[1].split()
+
+
+def rollback_projects(source):
+    match = re.search(r'case "\$project" in\n\s+([^\n]+)\) ;;', source)
+    assert match, 'missing rollback allow-list'
+    return match[1].split('|')
+
+
+def check_registrations(digest, deadman, vm_rollback, workstation_rollback):
+    assert ordered_loop(digest) == projects, 'digest gate project order/set mismatch'
+    assert ordered_loop(deadman) == projects, 'dead-man project order/set mismatch'
+    for source in (vm_rollback, workstation_rollback):
+        actual = rollback_projects(source)
+        assert len(actual) == len(projects) and set(actual) == set(projects), 'rollback project set mismatch'
+
+
+digest = pathlib.Path('files/infrastructure/ansible/apps/roles/compose/tasks/main.yml').read_text()
+deadman = (root / 'healthchecks-ping.sh.j2').read_text()
+# The Ansible shell body has indentation; the rendered helpers do not.
+digest = '\n'.join(line.strip() for line in digest.splitlines())
+registrations = [digest, deadman, rollback, pathlib.Path('scripts/rollback-app.sh').read_text()]
+check_registrations(*registrations)
+for index in range(len(registrations)):
+    mutated = registrations.copy()
+    mutated[index] = mutated[index].replace('authelia ', '').replace('authelia|', '')
+    try:
+        check_registrations(*mutated)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(f'Authelia omission mutation escaped: {index}')
+for project in projects:
+    assert f'files/services/compose/{project}/*) add_project {project} ;;' in reconcile
+
 
 with tempfile.TemporaryDirectory() as directory:
     tmp = pathlib.Path(directory)
@@ -64,6 +106,8 @@ case "$*" in
     'config --images')
         if test "$project" = "${BAD_DIGEST:-}"; then
             echo image:latest
+        elif test "$project" = authelia; then
+            printf 'authelia/authelia:4.39.28@sha256:%064d\n' 0
         else
             printf 'image@sha256:%064d\n' 0
         fi

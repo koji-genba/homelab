@@ -100,6 +100,8 @@ jobs:
         run: make adguard-config-check
       - name: Gatus Caddy probe regression check
         run: make gatus-config-check
+      - name: Validate Authelia configuration with synthetic secrets
+        run: make authelia-config-check
       - name: Storage mover regression check
         run: make mover-test
       - name: Archive snapshot regression check
