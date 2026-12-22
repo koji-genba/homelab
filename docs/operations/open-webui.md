@@ -87,7 +87,7 @@ mountを描画した後にmarkerが無いと、mount guardが**全project**で�
 
 ## Autheliaでのログイン
 
-ログイン画面の「Continue with Authelia」から入る。パスワードのフォームも残している。
+開くとそのままAutheliaへ進む。ログイン画面のパスワードのフォームは2026-12-23に止めた。
 client secretは`${SECRETS_DIR}/open-webui.env`から読む。Authelia側の設定は[OIDC client](authelia.md#oidc-client)を参照する。
 
 - 既存アカウントとはemailの一致で結び付く。Autheliaのadminと既存adminのemailを同じにする。
@@ -101,13 +101,20 @@ client secretは`${SECRETS_DIR}/open-webui.env`から読む。Authelia側の設�
 
 ### パスワードログインを止める
 
-本番でAutheliaログインを確認した後に行う。フォームとsessionの長さはDBに保存済みで、`compose.yaml`では変わらない。
+2026-12-23に本番で止めた。空のDBから作り直したときは、管理者を作成してAutheliaログインを確認した後に、もう一度行う。フォームを止めると、ローカルの新規登録もできなくなる。
+設定は初回起動時にDBへ保存され、以後は`compose.yaml`を変えても効かない。
 
-1. admin設定UIでログインフォームを無効にし、JWTの有効期限を短くする（例: `12h`）。
+1. 管理者パネル → 設定 → 認証の「ログインフォーム」をオフにして保存する。
    `OAUTH_AUTO_REDIRECT=true`が効き始め、開くとそのままAutheliaへ進む。
    LDAPを有効にするか、OAuthのproviderを2つ以上にすると自動では進まない。
-2. フォームは隠れるだけで、`/auth?form=true`を開けばパスワードで入れる。
-   APIも含めて止めるには、`compose.yaml`へ`ENABLE_PASSWORD_AUTH: "false"`を足してmergeする。
+2. 公開設定で切り替わりを確認する。期待値は`false`、`true`である。
+
+   ```sh
+   curl -fsS https://openwebui.kojigenba-srv.com/api/config | jq '.features.enable_login_form, .oauth.auto_redirect'
+   ```
+
+同じ画面の「JWT 有効期限」は既定の4週間のままにしている。短くするとAuthelia側での利用者の無効化が早く効くが、ログインし直す回数が増える。
+フォームは隠れるだけで、`/auth?form=true`を開けばパスワードで入れる。APIも含めて止めるには、`compose.yaml`へ`ENABLE_PASSWORD_AUTH: "false"`を足してmergeする。Autheliaが止まったときの入り口がなくなるので、今は入れていない。
 
 ログアウト後の画面（`/auth?state=logout`）ではAutheliaへ自動で進まない。発行済みのログインは、どちらの変更でも切れない。
 
