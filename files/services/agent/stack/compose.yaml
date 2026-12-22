@@ -207,7 +207,7 @@ services:
   hindsight:
     # ghcr.io/vectorize-io/hindsight slim (v1.1.0): external embeddings and
     # reranking, no baked-in models. Pinned by tag and index digest below.
-    image: ghcr.io/vectorize-io/hindsight:1.2.3-slim@sha256:411820087fd3a34fa71ecbc9ca049d1f38cec0426148c801b886c07d580703d5
+    image: ghcr.io/vectorize-io/hindsight:1.4.1-slim@sha256:3a5bb2e759240270e4ee789cdefe452d0207a13be58cc14eaf93dbed3a58e679
     restart: unless-stopped
     # API server only: PostgreSQL and the models are external, so 1 GiB is ample.
     mem_limit: 1g
