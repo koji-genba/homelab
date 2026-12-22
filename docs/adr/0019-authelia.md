@@ -1,7 +1,7 @@
 # ADR-0019: AutheliaでWeb UIのログインをまとめる
 
 - 日付: 2026-12-22
-- 状態: 採用。基盤をrepoに実装。本番反映・実機パスキー登録は未検証
+- 状態: 採用。基盤とゲートをrepoに実装。本番反映・実機パスキー登録は未検証
 - 関連: [#118](https://github.com/koji-genba/homelab/issues/118)、[ADR-0002](0002-iac-and-deployment-boundaries.md)、[運用手順](../operations/authelia.md)
 
 ## 背景
@@ -15,7 +15,7 @@ Web UIごとにログインが必要で、資格情報の管理も分かれて�
 Authelia単体をApps VMの`authelia` projectに置く。公式4.39.28のmulti-arch indexを固定し、
 非root・read-only rootfsで動かす。SQLiteはAnsible管理のexternal named volumeに置き、Composeの`down -v`では削除しない。
 非秘密の設定はGitからread-only bindし、ユーザーと秘密はAnsibleで配る。
-`auth.kojigenba-srv.com`にログイン基盤を置く。既存サイトへのゲートとOIDC clientは未設定である。
+`auth.kojigenba-srv.com`にログイン基盤を置く。12のブラウザsiteにゲートを置く。OIDC clientは未設定である。
 
 認証は`one_factor`とする。安定版のパスキーログインを有効にし、user verificationは`required`とする。
 パスキーをtwo factorへ数えるexperimental設定は使わない。LAN/tailnetの到達制限を維持する。
@@ -48,13 +48,13 @@ Autheliaのユーザー名は改名・再利用しない。改名するとProxmo
 Open WebUIはメール一致で既存アカウントへ結合するため、Authelia adminのemailを既存のOpen WebUI adminのemailと一致させる。
 
 DaguのJWTをCaddyで注入するだけでは、空のlocalStorageのUIログインを省略できなかった。
-同版のproxy/OIDC SSOはライセンスを要するため、採用しない。Daguは現在builtin認証で、ゲート導入時にnoneへ変更する。
+同版のproxy/OIDC SSOはライセンスを要するため、採用しない。Daguはゲート導入に合わせてnoneへ変更する。旧builtin管理者データはvolumeに保持するが利用しない。
 
 4.39.28はtwo_factor policyが1つもないと`available_methods`が空になり、設定画面にパスキー登録欄が出ない。
 そのためルールの先頭に未使用の`passkey-enrollment.kojigenba-srv.com`をtwo_factorで置く。DNSもsiteも作らず、
 実際のゲートはone_factorを維持する。TOTPは無効とし、登録用設定URLを直接開く。
 
-Caddyは信頼networkに全path、それ以外の送信元にはdiscovery、JWKS、token、userinfo、introspection、revocationだけを許可する。
+Caddyのauth siteは信頼networkに全path、それ以外の送信元にはdiscovery、JWKS、token、userinfo、introspection、revocationだけを許可する。
 これはCaddy経由の制限であり、同じDocker networkからAutheliaへの直接到達は防がない。直接接続でもログインは必要である。
 OIDCの公開endpointは公開情報の取得、client認証やtokenの検証に使う。
 
@@ -89,4 +89,20 @@ OIDC subjectは固定UUIDv4を保存し、初回・DB再作成時に`storage use
 
 ローカルDockerで設定validate、パスワードログイン、非rootのvolume書込み、DB識別子の再起動後の保持と
 session失効を確認した。WebAuthnの実デバイス登録、実機への適用、vzdumpからのAuthelia復旧、
-各アプリのSSO・WebSocket・SSEは未検証である。
+各アプリのOIDC、本番ゲート後の操作、実アプリの長時間WebSocket・SSEは未検証である。
+
+## 2026-12-23 ゲート実装の補足
+
+採用済みの方式に従い、homepage、status、searxng、elastiflow、sparkdash、dns、hf-downloader、
+sillytavernとstashPadの4 siteにtrusted networks制限とCookieSessionゲートを置く。
+Homepage・GatusのCaddy Basicを除き、AdGuard/SillyTavernはゲート後に配布済みBasicを上書き注入する。
+identity除去・認可・session cookie除去・転送の順序はrouteで固定する。
+Open WebUI・Hermes・mcp-searxngもsession cookieを転送せず、authだけは維持する。
+AdGuardは古い`agh_session`をBasicより優先するため、dnsだけはCookieを全部除く。
+
+Hermesの内蔵web toolsetはrepo設定で無効なので、SEARXNG_URL用の送信元例外を置かない。
+Homepage検索はブラウザ遷移のみで変更しない。Gatusはtrusted networks外なので、
+403を認証ゲートの動作確認とは扱わない。既存TLS・dead-man監視の目的を維持し、
+ゲートの遮断は実Autheliaを使うローカル回帰検証へ含める。
+基盤PR #310のansible-apply完了後にmergeし、authelia・edge・hf-downloaderのreconcileだけで反映する。
+緊急時のゲート解除は[運用手順](../operations/authelia.md)に従い、Daguをnoneのまま露出させない。

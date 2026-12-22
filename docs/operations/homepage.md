@@ -20,10 +20,11 @@ custom.jsが無効なら、この追加候補は表示されない（カード�
 - Compose project / service: `homepage` / `homepage`（内部port 3000）
 - image: 公式`ghcr.io/gethomepage/homepage`、v2.5.0のOCI index digestを固定
 - 接続: `homelab_frontend`のみ。host port、host network、Docker socketは使わない
-- 認証: Caddyの接続元制限とBasic Auth。Gatusと同じ資格情報を使う
+- 認証: Caddyのtrusted networks制限とAutheliaのCookieSessionゲート
 
-`edge.env`の`GATUS_BASIC_AUTH_USER`と`GATUS_BASIC_AUTH_HASH`を流用する。
-secrets roleのsecret生成処理、`runtime.yaml.example`、暗号化bundleへの追加は不要である。
+ログインは`auth.kojigenba-srv.com`で行う。旧`GATUS_BASIC_AUTH_*`は配布済みでも参照しない。
+検索widgetは`showSearchSuggestions: false`で、SearXNGの検索URLをブラウザで別タブに開く。
+サーバー側の検索や候補取得は行わず、SearXNGのゲートで同じsessionを使うため設定変更は不要である。
 Homepage内蔵認証の`HOMEPAGE_AUTH_ENABLED`は設定しない。
 `HOMEPAGE_ALLOWED_HOSTS`は公開FQDNだけを許可し、GatusとCompose healthcheckは同じHost headerでprobeする。
 
@@ -136,7 +137,7 @@ start period 30sは既存SearXNGに合わせ、CPU/memoryの固定limitは既存
 3. apply末尾の強制reconcile（task `Force-reconcile projects after rendered runtime changes`）でHomepageが起動する。
    apply後にApps VMの`docker ps`でHomepageが起動・healthyか確認し、起動していなければ
    `sudo /usr/local/sbin/homelab-compose-up homepage`を実行する。
-4. tailnet接続済みの端末からURLを開き、Gatusと同じBasic Authで画面と6グループのリンク・索引を確認する。
+4. tailnet接続済みの端末からURLを開き、Autheliaにログインして画面と6グループのリンク・索引を確認する。
    GatusのHomepage endpoint、container health、起動ログを確認する。
 
 NFS directory、marker、nftables ruleの追加は不要である。2026-10-12に初回反映を実施した。
@@ -178,11 +179,11 @@ Homepageを追加したcommit以降の既知の正常commitを指定する。
 - probeは入口の応答確認であり、DGX推論、MCP呼出し、検索engine、認証APIの動作までは保証しない。
 - 内部DNS rewriteがtailnet IPを返すため、FQDNリンクはtailnet接続を前提とする。
   ElastiFlow UIは `https://elastiflow.kojigenba-srv.com` からApps VMのCaddyを経由して別VMへ届くため、
-  gateway exit nodeに依存しない。Kibanaは認証なしで、Caddyの `admin_networks` で接続元を制限する
+  gateway exit nodeに依存しない。Kibana自身は認証なしで、Caddyのtrusted networks制限とAutheliaゲートを使う
   （[ADR-0009](../adr/0009-elastiflow-caddy-fqdn.md)）。このリンクにも `siteMonitor` は付けない。
   他のLAN機器へのIPリンクとSSH先のエントリはLANのIP（`192.168.10.x`）を示す。
   宅外やtailnet端末からはgatewayのsubnet route / exit node経由で到達できる必要がある。
-- Basic AuthはGatusと共用で、資格情報の変更は両サービスへ影響する。
+- アプリへ渡すCookieから`authelia_session`だけを除く。内部probe・Gatus widgetはゲートを通らない。
 
 ## 手動反映の記録
 

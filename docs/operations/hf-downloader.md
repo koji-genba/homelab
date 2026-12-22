@@ -10,11 +10,11 @@
 ## 構成
 
 ```text
-browser -> Caddy (TLS, admin_networksと同じ到達元制限)
-        -> hf-downloader:8080 (Dagu UI / builtin認証)
+browser -> Caddy (TLS, trusted networks + Autheliaゲート)
+        -> hf-downloader:8080 (Dagu UI / auth.mode: none)
 Dagu scheduler -> hf-download queue (max_concurrency=1)
                -> Python helper -> ローカルflock -> hf download --local-dir
-named volume: /var/lib/dagu (認証・履歴・ログ・キュー・HF_HOME・lock)
+named volume: /var/lib/dagu (旧builtin管理者データ・履歴・ログ・キュー・HF_HOME・lock)
 NFS server: 192.168.10.11:/mnt/tank-gen3/data/ai
 NFS ai: /srv/homelab/nfs/ai -> /data/ai (ro、marker確認)
   models   -> /data/ai/models   (rw)
@@ -28,14 +28,15 @@ Daguは`2.22.4`、huggingface_hubは`2.4.0`（hf-xet `1.8.0`）。image tagは`2
 2026-11-01にCIで公開し、認証なしでのmanifest取得とdigest指定pullを確認してから、Composeのdigestを固定した。
 Dagu coordinator、terminal、git sync、Cloud report / remote accessは無効。
 `permissions.write_dags: false`でUIからDAGを変更できない。healthは`/api/v1/health`。
-`public_url: https://hf-downloader.kojigenba-srv.com`で初回setupのHostとCaddy越しのHTTPS Originを許可する。
+`public_url: https://hf-downloader.kojigenba-srv.com`でCaddy越しの公開originを指定する。
+`auth.mode: none`でDagu内蔵ログインを無効にし、外側のゲートを必須とする。
+既存volumeのbuiltin管理者データは残すが使わない。`/setup`での管理者作成は不要。
 v2.22.4はIPと単一ラベル名を既定許可するため、内部health用の`127.0.0.1`・`hf-downloader`を`allowed_hosts`へ追加する必要はない。
 
 ## 登録・確認・停止・再実行
 
-1. 初回は反映直後に`/setup`を開き、管理者を作る。到達元制限は初期設定中も有効にする。
-   認証情報はローカルvolumeに保存される。初期管理者作成以外のユーザー管理には上流のlicense条件がある。
-2. ログイン後、`hf-download` DAGの起動フォームで**Enqueue**を選ぶ。Run IDは空欄のまま自動生成する。
+1. Autheliaにログインする。Dagu自身のsetup・loginは使わない。
+2. ゲート通過後、`hf-download` DAGの起動フォームで**Enqueue**を選ぶ。Run IDは空欄のまま自動生成する。
 3. 次のパラメータを入力しEnqueueする。パラメータを変えて何件でも追加できる。
 4. queue画面でrunningが1件、残りがqueuedになることを確認する。run詳細の`download` stepでログを見る。
 5. 実行中runはStopで停止する。待機中runの取り消しはDequeueを使う。
@@ -87,7 +88,7 @@ include / excludeを適用したもの。対象外の既存fileは含まない�
 
 ## Startを使わない理由と排他
 
-Startはqueueを通らないため、ブラウザ経由では403になる。CaddyはGET系の閲覧と、認証・Enqueue・
+Startはqueueを通らないため、ブラウザ経由では403になる。CaddyはGET系の閲覧と、SSE購読更新・Enqueue・
 停止・Dequeue・runのRetryだけをDaguへ直接通す。start-sync、任意spec実行/Enqueue、edit-retry、
 reschedule等の更新API、`/mcp`、terminal、`/api/v1`以外のAPIも拒否する。
 
@@ -141,7 +142,8 @@ directoryは10002:10002、0500で、directory全体をro bindする。bundleに�
 4. bundleへ`hf_downloader.token`を追加済みであることを確認し、運用者の承認を得て通常の`make ansible-apply`を行い、
    新projectのhelper、token directory、AdGuardの`@@||hf.co^`、
    DNS等を反映する。全projectが再作成され、実行中の取得も停止する。
-5. `/setup`で管理者を作り、下の受け入れ確認を行う。先行する監視設定は起動までdownになり得る。
+5. Autheliaゲートを前提に下の受け入れ確認を行う。先行する監視設定は起動までdownになり得る。
+   以下の初回反映記録はbuiltin認証時代の結果であり、現在は`/setup`を使わない。
 
 2026-10-27の反映記録:
 
@@ -190,9 +192,10 @@ helper/DAG/config変更もreconcileでcontainer再作成になる。image用dire
 
 ## 受け入れ確認（2026-10-28〜11-01実施）
 
-以下は確認手順。今回の本番での確認範囲は後述の結果を参照する。
+以下は現在の確認手順。過去のbuiltin認証での本番結果は後述の記録を参照する。
 
-1. healthが200、未認証のDAG一覧が401、ログイン後に`hf-download`だけが表示されることを確認する。
+1. 内部healthが200、Caddy経由の未ログイン要求がupstreamへ届かず、Autheliaログイン後に
+   `hf-download`だけが表示されることを確認する。
 2. `hf-internal-testing/tiny-random-bert`を`include=config.json`でEnqueueし、modelsの正しいpathへ保存されることを確認する。
 3. 3件を続けて投入し、running 1件・残りqueuedになることを確認する。
 4. fileの10002:10002 / 0666、directoryの0777を確認する。再投入後に完了fileのmtimeが不変であることを確認する。
@@ -293,7 +296,7 @@ subdirectory内のfile名（`BF16/...`）が`current`に出ること、stderrが
 - marker / mountエラー: NFSとmodels / datasetsの存在を運用者が確認する。pathを自動作成して回避しない。
 - `Waiting for download lock`: 別runが取得中。直接Startを送ったclientが無いか履歴を確認し、必要ならrunをStopする。
   lock fileの削除はしない（別inodeで排他が分かれる）。
-- 401/403: builtin login、到達元制限、Enqueue / DAG全体Retryの選択を確認する。Startの403は仕様。
+- 401/403: Authelia session、到達元制限、Enqueue / DAG全体Retryの選択を確認する。Startの403は仕様。
 - private/gated repoの401/403: tokenの有無とHub側の利用承認を確認する。tokenをログへ表示しない。
 - 起動時permissionエラー: named volumeの所有者を確認する。volume削除は管理者情報・履歴も失う。
 - health成功はNFSの健全性を保証しない。download開始前のhelper検査と既存mount guardが別に必要。
@@ -304,3 +307,20 @@ metadataだけ取れて本体の取得が止まる場合はDNSを確認する。
 NXDOMAINにするため、`files/services/compose/dns/filters/allowlist.txt`に`@@||hf.co^`を置いている。
 AdGuardをDNSに使う端末（作業端末・DGXなど）では、この例外が`make ansible-apply`で反映済みかを確認する。
 Apps VM自体はhost resolverに公開DNS（`apps_upstream_dns_servers`）を使い、tailnet DNSも受けないため影響しない。
+
+## ゲートとnoneへの切替
+
+Authelia基盤のAnsible適用後にゲートを反映する。`authelia`・`edge`・`hf-downloader`の通常reconcileで切り替わり、
+追加applyは不要。再作成で取得が中断するため静かな時間を選ぶ。旧builtin管理者のいるnamed volumeを
+そのまま使い、削除・初期化はしない。`authelia_session`は検証後に除去し、アプリCookieは保持する。
+`POST /api/v1/auth/(setup|login|change-password)`は許可リストから除き403にする。
+DAG書込み禁止、terminal無効と既存のpath/method制限を維持する。同じDocker networkからの
+backend直通はゲートを通らないため、そのnetworkに参加するcontainerは信頼する。
+
+`make caddy-gate-check`は実imageと実設定でbuiltin管理者を作ったvolumeからnoneへ切り替え、
+UI用の読取APIとSSE購読更新の通過、不要な更新APIの遮断を確認する。
+`CADDY_GATE_BROWSER_MODULE`へインストール済みPlaywright moduleのpathを渡すと同じstackで
+空のlocalStorageから一覧・DAG詳細・queue・run一覧をブラウザでも確認する。
+ローカルの実imageで、これらの画面とSPA遷移の15種類のAPI（SSE購読更新を含む）が
+認証エラーなく通ることを確認した。CIは同じ読取APIと許可リストを再検査する。
+実NFSへの取得と本番のゲート後操作、長時間SSEとsession失効後の接続終了は未検証。

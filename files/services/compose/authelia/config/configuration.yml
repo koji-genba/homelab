@@ -9,7 +9,9 @@ server:
         authn_strategies:
           - name: CookieSession
 log:
-  level: info
+  # info logs the full URL of every unauthenticated request, which includes the
+  # sparkDash bearer token (/ws?token=). Login failures and bans are errors.
+  level: warn
 telemetry:
   metrics:
     enabled: false

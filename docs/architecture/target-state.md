@@ -102,18 +102,18 @@ Tailscale gatewayのVM定義とtailnet ACL/DNSはTerraformで管理し、gateway
 
 | FQDN/サービス | 転送先 | 認証 |
 | --- | --- | --- |
-| `prod.stashpad.kojigenba-srv.com` / `prod.kojigenba-srv.com` | Caddy -> stashpad-prod | ネットワーク境界/現行アプリの挙動 |
-| `staging.stashpad.kojigenba-srv.com` / `staging.kojigenba-srv.com` | Caddy -> stashpad-staging | ネットワーク境界/現行アプリの挙動 |
-| `sillytavern.kojigenba-srv.com` | Caddy -> SillyTavern | 既存Basic Auth |
+| `prod.stashpad.kojigenba-srv.com` / `prod.kojigenba-srv.com` | Caddy -> stashpad-prod | trusted networks + Autheliaゲート |
+| `staging.stashpad.kojigenba-srv.com` / `staging.kojigenba-srv.com` | Caddy -> stashpad-staging | trusted networks + Autheliaゲート |
+| `sillytavern.kojigenba-srv.com` | Caddy -> SillyTavern | trusted networks + Autheliaゲート + Caddyから内蔵Basic注入 |
 | `openwebui.kojigenba-srv.com` | Caddy -> Open WebUI | Open WebUI内蔵ログイン |
-| `searxng.kojigenba-srv.com` | Caddy -> SearXNG | ネットワーク境界（Caddyの信頼network制限、loginなし） |
+| `searxng.kojigenba-srv.com` | Caddy -> SearXNG | trusted networks + Autheliaゲート |
 | `mcp-searxng.kojigenba-srv.com` | Caddy -> mcp-searxng | ネットワーク境界（Caddyの信頼network制限、認証なし） |
-| `sparkdash.kojigenba-srv.com` | Caddy -> sparkDash:5555 | 信頼network/tailnet制限 + アプリBearer token（Caddy Basic Authなし） |
-| `auth.kojigenba-srv.com` | Caddy -> authelia:9091 | CaddyはLAN/tailnetに全path、それ以外にOIDC公開endpointのみ。直接到達は防がずログインが必要。既存サイトへのgateは未設定 |
-| `hf-downloader.kojigenba-srv.com` | Caddy -> hf-downloader:8080 | 信頼network/tailnet制限 + Dagu内蔵ログイン（初回`/setup`） |
-| `dns.kojigenba-srv.com` | Caddy -> AdGuard Home UI | AdGuard内蔵ログイン |
-| `status.kojigenba-srv.com` | Caddy -> Gatus | Caddy Basic Auth |
-| `homepage.kojigenba-srv.com` | Caddy -> Homepage:3000 | 信頼network/tailnet制限 + Caddy Basic Auth（Gatusと共用） |
+| `sparkdash.kojigenba-srv.com` | Caddy -> sparkDash:5555 | trusted networks + Autheliaゲート + アプリBearer token維持 |
+| `auth.kojigenba-srv.com` | Caddy -> authelia:9091 | CaddyはLAN/tailnetに全path、それ以外にOIDC公開endpointのみ。直接到達は防がずログインが必要。12ブラウザsiteにはCookieSessionゲート |
+| `hf-downloader.kojigenba-srv.com` | Caddy -> hf-downloader:8080 | trusted networks + Autheliaゲート。Daguはnone、setup不要 |
+| `dns.kojigenba-srv.com` | Caddy -> AdGuard Home UI | trusted networks + Autheliaゲート + Caddyから内蔵Basic注入 |
+| `status.kojigenba-srv.com` | Caddy -> Gatus | trusted networks + Autheliaゲート |
+| `homepage.kojigenba-srv.com` | Caddy -> Homepage:3000 | trusted networks + Autheliaゲート |
 | `hermes.kojigenba-srv.com` | Apps Caddy（TLS終端） -> Agent VM `192.168.10.104:9120`（HTTP） | `admin_networks` と同じ接続元制限 + Hermes basic provider（Caddy Basic Authなし） |
 | DNS | Apps VM port 53 | Server/Trusted/Tailscaleからの接続制限 |
 | SMB | Apps VM port 445 | 既存Sambaローカルユーザー |
@@ -178,11 +178,12 @@ NFS/ZFS snapshotやTerraform state-backupには含まれない。
 Autheliaは[ADR-0019](../adr/0019-authelia.md)のログイン基盤として追加する。ユーザーと鍵はSOPS/Ansible、
 非秘密の設定はGit、SQLiteとパスキーはVM内named volumeに置く。週次vzdumpへ含め、DB喪失時は
 パスワードと固定OIDC subjectで復旧する。[Authelia運用](../operations/authelia.md)を参照する。
-既存サイトのgateとOIDCは未設定で、現在の各アプリの認証は維持する。本番反映は未検証。
+12ブラウザsiteにはtrusted networks制限とCookieSessionゲートを置く。OIDCは未設定で、
+Open WebUI・Hermesの内蔵認証と機械用MCP経路を維持する。ゲートの本番反映は未検証。
 
 hf-downloaderはDagu + `hf download`でmodel/datasetを順次取得する。
 実行履歴・ログ・キュー・管理者・HF_HOME・ロックはApps VMローカルnamed volumeに置き、backupせず喪失を許容する。
-復旧時は再deploy直後に`/setup`で管理者を作り、必要な取得を再投入する。
+復旧時は再deploy後にAutheliaログインを確認し、必要な取得を再投入する。Daguの管理者作成は不要。
 保存先は既存ai共有の`models/huggingface/`と`datasets/huggingface/`で、uid/gid `10002:10002`、
 file `0666` / directory `0777`とする。本体は再取得可能で、ai共有はsnapshot対象外のままである。
 任意tokenはSOPSから再配置し、省略時も空fileを配置する。初回反映はimageの公開・digest固定を先に済ませ、

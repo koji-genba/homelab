@@ -23,12 +23,13 @@ Open WebUI
   -> http://mcp-searxng:3000/mcp (homelab_frontend network、Caddyを通さない)
 
 browser (信頼network)
-  -> Caddy (searxng.kojigenba-srv.com、信頼networkのみ)
+  -> Caddy (searxng.kojigenba-srv.com、信頼network + Autheliaゲート)
   -> searxng:8080
 ```
 
 - Host portは公開しない。到達元の制限はnftables、IX2215 ACLと、Caddyの信頼network制限
-  （`admin_networks` snippet、`CADDY_TRUSTED_NETWORKS`）で行う
+  （`CADDY_TRUSTED_NETWORKS`）で行う。ブラウザ用siteにはAutheliaゲートを追加し、
+  MCP siteには対話ゲートを付けない。どちらもアプリへ渡す`authelia_session`だけを除去する
 - imageはdigestでpinする（`files/services/compose/searxng/compose.yaml`）。SearXNGは
   `2026.10.9-f4822b3fc`、`mcp-searxng`は`v2.5.1`である
 - NFSや永続dataはない。SearXNGのcacheはnamed volume `searxng-cache`に置くが、消えてよい
@@ -141,7 +142,7 @@ ssh deploy@192.168.10.101 sudo env HOMELAB_FORCE_RECREATE=true /usr/local/sbin/h
 | --- | --- | --- |
 | `docker compose ps`がhealthy | `ssh deploy@192.168.10.101 sudo docker compose --project-name homelab-searxng --env-file /etc/homelab/compose.env -f /opt/homelab/files/services/compose/searxng/compose.yaml ps` | 2026-10-10 確認済み（2 serviceともhealthy、SearXNGはuid 977） |
 | `searxng.env`の生成 | `ssh deploy@192.168.10.101 sudo ls -l /etc/homelab/secrets/searxng.env`（`root:root 0600`） | 2026-10-10 確認済み（`root:root 0600`、64文字の16進） |
-| SearXNGのFQDN | `curl -sI https://searxng.kojigenba-srv.com`（信頼networkから200、他から403） | 2026-10-10 確認済み（`/`と`/healthz`が200、Let's Encrypt証明書）。信頼network外からの403は未確認 |
+| SearXNGのFQDN | `curl -sI https://searxng.kojigenba-srv.com`（信頼networkの未ログインはauthへ302、他から403） | 2026-10-10 確認済み（ゲート導入前の記録。`/`と`/healthz`が200、Let's Encrypt証明書）。信頼network外からの403は未確認 |
 | MCPのFQDN | `curl -s https://mcp-searxng.kojigenba-srv.com/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}'` | 2026-10-10 確認済み（`initialize`が200、`searxng_web_search`の`tools/call`が結果を返す、`web_url_read`は`http://adguard:3000/`を拒否） |
 | Gatusの`SearXNG`と`SearXNG MCP`がgreen | `https://status.kojigenba-srv.com` | 2026-10-10 確認済み（全13 endpointがsuccess） |
 | AdGuard rewrite | `nslookup searxng.kojigenba-srv.com 192.168.10.101`と`mcp-searxng`も同様（`100.86.147.127`を返す） | 2026-10-10 確認済み（両方`100.86.147.127`） |
@@ -276,3 +277,16 @@ SearXNG固有の整理対象は2 FQDNのCaddy/Gatus・AdGuard rewriteと、`sear
 Apps VMの`/etc/homelab/secrets/searxng.env`とnamed volume `homelab-searxng_searxng-cache`は、
 helperとcheckoutの整理・project停止後に削除する（`docker volume rm homelab-searxng_searxng-cache`）。
 NFS側の作業はない。
+
+## Hermesとブラウザの認証境界
+
+`files/services/agent/stack/compose.yaml`は`SEARXNG_URL`をFQDNへ向け、agent roleのdefaultsも
+同じ名前を設定する。一方、`agent_stack/templates/config.yaml.j2`の`agent.disabled_toolsets`で
+`web`を無効にし、MCPの`searxng_web_search`と`web_url_read`だけを許可している。
+`web.search_backend`等は外部vendorへのfallbackを防ぐ予備設定であり、内蔵toolの有効化ではない。
+このrepo設定ではSEARXNG_URLを使う内蔵検索経路は無効なので、Agent VMからの`/search`例外は置かない。
+内蔵web toolを有効にする変更では機械用経路も再検討し、`make caddy-gate-check`の設定検査も更新する。
+
+Homepageの検索widgetは候補取得なしでブラウザに検索URLを開かせる。SearXNGのゲートへ
+同じAuthelia sessionが送られるためwidgetの設定変更は不要。Open WebUIの内部名による検索・MCPは
+Caddyを通らず、ゲート追加の影響を受けない。本番でのゲート後の検索操作は未検証。

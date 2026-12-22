@@ -4,7 +4,7 @@ set -eu
 repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 image=$(awk '$1 == "image:" {print $2}' "$repo_root/files/services/compose/authelia/compose.yaml")
 fixture=$(mktemp -d)
-container="homelab-authelia-config-$$"
+container="${HOMELAB_TEST_PREFIX:-homelab-}authelia-config-$$"
 created=false
 cleanup() {
   if test "$created" = true; then docker rm -f "$container" >/dev/null; fi
