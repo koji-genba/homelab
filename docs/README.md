@@ -24,6 +24,7 @@
 
 ## サービス別運用
 
+- [Authelia運用](operations/authelia.md): 初回反映、secret、パスキー登録、固定OIDC subjectと復旧。
 - [Homepage運用](operations/homepage.md): サービスリンク集の設定、初回反映、ログと復旧。
 - [Open WebUI運用](operations/open-webui.md): DGXのvLLMへ接続するchat UIのデータ、設定、反映と検証。
 - [SearXNG / MCP運用](operations/searxng.md): 検索とMCPの構成、利用側設定、反映と検証。

@@ -14,7 +14,7 @@ ExecStart=/usr/local/sbin/homelab-compose-up all
 ExecStop=/usr/local/sbin/homelab-compose-down all
 Restart=on-failure
 RestartSec=30s
-# Twelve sequential Compose waits can take up to an hour at 300s each.
+# Sequential Compose waits need time for every project plus image pulls.
 TimeoutStartSec=90min
 TimeoutStopSec={{ compose_wait_timeout_seconds | default(120) | int }}
 RemainAfterExit=yes

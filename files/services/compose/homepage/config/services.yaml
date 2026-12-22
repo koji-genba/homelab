@@ -49,6 +49,11 @@
         href: http://192.168.10.51:8000/v1
         description: DGXの推論API
 - 基盤・管理:
+    - Authelia:
+        icon: authelia
+        href: https://auth.kojigenba-srv.com
+        description: ログイン・パスキー管理
+        siteMonitor: http://authelia:9091/api/health
     - AdGuard Home:
         icon: adguard-home
         href: https://dns.kojigenba-srv.com

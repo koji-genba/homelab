@@ -1,8 +1,8 @@
 # Docker Compose projectの構成
 
 各directoryは独立してdeployできるprojectである。全projectが外部の`homelab_frontend` networkに参加する。
-定義は12 projects / 13 services（searxngだけ2 services）である。起動順は
-`edge dns samba stashpad-prod stashpad-staging sillytavern open-webui searxng sparkdash hf-downloader homepage monitoring`、停止は逆順。
+定義は13 projects / 14 services（searxngだけ2 services）である。起動順は
+`edge dns authelia samba stashpad-prod stashpad-staging sillytavern open-webui searxng sparkdash hf-downloader homepage monitoring`、停止は逆順。
 [Homepage](../../../docs/operations/homepage.md)は静的YAMLによるサービスリンク集である。
 設定6ファイル（YAML 4件、`custom.css`、`custom.js`）をread-only bindし、logsと生成ファイルはtmpfsに置く。Docker socketは渡さない。
 [sparkDash](../../../docs/operations/sparkdash.md)は専用named volumeでconfigを保持するremote monitorで、
@@ -46,6 +46,15 @@ literalな`image:`がimageのsource of truthであり、Dependabotはproject単�
 cutover前に限りtagを許可する。lifecycle helperは`docker compose config --images`を実行し、application
 gate有効時は全serviceが完全な`repo@sha256:<64 hex chars>`参照であることを要求する。
 
+[Authelia](../../../docs/operations/authelia.md)はログイン基盤で、既存サイトのゲートは未設定である。
+非秘密の設定はGitからread-only bindし、users・鍵はAnsibleで配る。SQLiteはAnsible管理のexternal named volumeに置き、
+Ansibleが10003:10003 / 0700へ初期化する。`down -v`では削除されず、未作成なら起動は失敗する。sessionはメモリ内なので、再起動するとログインし直す。
+AdGuardとSillyTavernは内蔵Basic認証を残し、ゲート通過後にCaddyがBasicを注入する方針とする。
+`edge.env`に両アプリの注入値を配るが、ゲート・注入は未設定である。SillyTavernの単一ユーザーデータは維持する。
+Caddyはtrusted以外の送信元にはOIDC公開endpointだけを許可する。同じnetworkからAutheliaへの直接到達は防がず、
+その経路でもログインは必要である。edgeに追加の必須envはない。
+`make authelia-config-check`はダミーsecretで公式validateとログイン後の登録手段を検査する。
+
 ## projectの追加
 
 全体手順は[アプリケーションのライフサイクル](../../../docs/operations/application-lifecycle.md#新しいcompose-projectの追加)を
@@ -59,7 +68,7 @@ gate有効時は全serviceが完全な`repo@sha256:<64 hex chars>`参照であ�
 
 初回追加はApps VMのcheckoutを更新した後、管理端末の最新checkoutから`make ansible-apply`を実行する。
 Compose roleのGit taskは`update: false`で、Ansible自体は既存checkoutを進めない。
-secret / AdGuard設定 / `compose.env`の変更を検出すると、cutover有効時に全12 projectsをforce-recreateする。
+secret / AdGuard設定 / `compose.env`の変更を検出すると、cutover有効時に全13 projectsをforce-recreateする。
 
 ## image更新と管理用wrapper
 

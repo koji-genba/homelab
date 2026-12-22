@@ -13,6 +13,22 @@
 	respond "Forbidden" 403
 }
 
+auth.kojigenba-srv.com {
+	@trusted remote_ip {$CADDY_TRUSTED_NETWORKS}
+	handle @trusted {
+		reverse_proxy authelia:9091
+	}
+	# Non-trusted sources may use only these public OIDC endpoints through Caddy.
+	# Direct frontend connections to authelia:9091 remain possible and require login.
+	@backchannel {
+		path /.well-known/openid-configuration /.well-known/oauth-authorization-server /jwks.json /api/oidc/token /api/oidc/userinfo /api/oidc/introspection /api/oidc/revocation
+	}
+	handle @backchannel {
+		reverse_proxy authelia:9091
+	}
+	respond "Forbidden" 403
+}
+
 dns.kojigenba-srv.com {
 	import admin_networks adguard:3000
 }

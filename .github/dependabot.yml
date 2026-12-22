@@ -3,7 +3,8 @@ updates:
   # Compose files need the dedicated ecosystem (including digest-only images).
   # Apps koji-genba/* use reviewed digests or staging's edge workflow.
   # Keep their entries for future upstream images; ignore only our repositories.
-  # Apps upstream images are pinned digest-only, which Dependabot resolves
+  # Authelia uses tag+digest and tracks upstream updates. Other Apps upstream
+  # images are pinned digest-only, which Dependabot resolves
   # to `latest`; they are ignored until their Compose lines are migrated to
   # tag+digest, then remove these ignores.
   - package-ecosystem: docker-compose
@@ -11,6 +12,9 @@ updates:
     schedule: {interval: weekly}
     ignore:
       - dependency-name: "koji-genba/*"
+  - package-ecosystem: docker-compose
+    directory: /files/services/compose/authelia
+    schedule: {interval: weekly}
   - package-ecosystem: docker-compose
     directory: /files/services/compose/dns
     schedule: {interval: weekly}

@@ -39,7 +39,7 @@ ZFSスナップショット、レプリケーション、NFSサーバー自体�
 
 | 対象 | repoから再構築できるか | diskとともに失うもの | backup |
 | --- | --- | --- | --- |
-| Apps VM（101） | できる。Terraform → Ansible → Compose。tailnet登録とProxmox権限は文書化された手作業。ただし現行12 projectsでの通し再構築は未実証。2026-10-25に実証を見送り、未実証のriskを受容。再実証の契機は[復旧手順](../operations/apps-vm-recovery.md#通し再構築を実証し直す契機)に定める | AdGuardの統計・query log、Sambaのログ、Gatusの履歴、Daguの管理者・履歴・キュー・cache、sparkDashのunit登録（[再登録手順](../operations/sparkdash.md#永続化backup復旧)あり）。vzdumpで戻せる範囲は取得時点まで | 週次vzdump（snapshot、zstd、keep-last=3）を`vm-backups`に保存する。[pve1運用手順](../operations/proxmox-host-recovery.md#apps-vmの週次vzdump) |
+| Apps VM（101） | できる。Terraform → Ansible → Compose。tailnet登録とProxmox権限は文書化された手作業。ただし現行13 projectsでの通し再構築は未実証。2026-10-25に実証を見送り、未実証のriskを受容。再実証の契機は[復旧手順](../operations/apps-vm-recovery.md#通し再構築を実証し直す契機)に定める | AdGuardの統計・query log、Sambaのログ、Gatusの履歴、Autheliaのパスキー・DB識別子、Daguの管理者・履歴・キュー・cache、sparkDashのunit登録（[再登録手順](../operations/sparkdash.md#永続化backup復旧)あり）。vzdumpで戻せる範囲は取得時点まで | 週次vzdump（snapshot、zstd、keep-last=3）を`vm-backups`に保存する。[pve1運用手順](../operations/proxmox-host-recovery.md#apps-vmの週次vzdump) |
 | Tailscale gateway（102） | できる。template 9000からcloneし、手動登録 → Ansibleでprefs適用 → Terraform / 管理画面でroute承認を行う（Ansible手順は実機未検証）。template 9000はscriptで作成済み（gateway rootでのcloneは未検証） | nodeのidentity（再登録が必要） | 取らない |
 | ElastiFlow（103） | できる。Terraform → 専用Ansible。2026-10-25にVMを作り直して確認（[詳細](../../files/infrastructure/terraform/elastiflow/README.md#再構築性とbackup)） | 過去のフローデータ、Kibanaのdashboardへの変更 | 取らない（過去のフローは不要。VMを作り直し、空のindexから取り込み直す） |
 | stashPadDev（111） | 2026-10-25に[READMEで開発環境を宣言](../../files/infrastructure/terraform/stashpad-dev/README.md#開発環境の再構築)。手順は実機で通し実行しておらず未検証。template 9000はscriptで作成済み（stashPadDev rootでのcloneは未検証） | VMの中にしか無い作業、宣言外の追加ツールや設定 | 取らない（重要ではないUbuntuの開発用VM。VM内だけの作業は運用者が別途pushする） |
@@ -73,6 +73,7 @@ Proxmox pve1 192.168.10.11
 │   ├── Open WebUI                  内部Docker network
 │   ├── SearXNG / mcp-searxng       内部Docker network
 │   ├── sparkDash                   内部Docker network -> DGX (SSH/HTTP)
+│   ├── authelia                    内部Docker network、ログイン基盤
 │   ├── hf-downloader               内部Docker network
 │   ├── Homepage                    内部Docker network
 │   └── Gatus                       内部Docker network
@@ -86,7 +87,7 @@ Healthchecks.io                     外部dead-man監視
 GitHub/GHCR                         ソース、CI、公開イメージ
 ```
 
-`files/services/compose/*/compose.yaml`の定義は12 projects / 13 services。sparkDashはremote-onlyで、初回反映は
+`files/services/compose/*/compose.yaml`の定義は13 projects / 14 services。sparkDashはremote-onlyで、初回反映は
 [sparkDash運用](../operations/sparkdash.md)に従う。
 HomepageはGit管理の静的リンク集で、[Homepage運用](../operations/homepage.md)に従って初回反映する。
 
@@ -108,6 +109,7 @@ Tailscale gatewayのVM定義とtailnet ACL/DNSはTerraformで管理し、gateway
 | `searxng.kojigenba-srv.com` | Caddy -> SearXNG | ネットワーク境界（Caddyの信頼network制限、loginなし） |
 | `mcp-searxng.kojigenba-srv.com` | Caddy -> mcp-searxng | ネットワーク境界（Caddyの信頼network制限、認証なし） |
 | `sparkdash.kojigenba-srv.com` | Caddy -> sparkDash:5555 | 信頼network/tailnet制限 + アプリBearer token（Caddy Basic Authなし） |
+| `auth.kojigenba-srv.com` | Caddy -> authelia:9091 | CaddyはLAN/tailnetに全path、それ以外にOIDC公開endpointのみ。直接到達は防がずログインが必要。既存サイトへのgateは未設定 |
 | `hf-downloader.kojigenba-srv.com` | Caddy -> hf-downloader:8080 | 信頼network/tailnet制限 + Dagu内蔵ログイン（初回`/setup`） |
 | `dns.kojigenba-srv.com` | Caddy -> AdGuard Home UI | AdGuard内蔵ログイン |
 | `status.kojigenba-srv.com` | Caddy -> Gatus | Caddy Basic Auth |
@@ -172,6 +174,11 @@ sparkDashのconfigはApps VMのnamed volume `homelab-sparkdash_sparkdash-config`
 増えたら見直す。保存secretの暗号鍵はciphertextと同じvolumeに置かれる。
 NFS/ZFS snapshotやTerraform state-backupには含まれない。
 復旧方針は[sparkDash運用](../operations/sparkdash.md)を参照する。
+
+Autheliaは[ADR-0019](../adr/0019-authelia.md)のログイン基盤として追加する。ユーザーと鍵はSOPS/Ansible、
+非秘密の設定はGit、SQLiteとパスキーはVM内named volumeに置く。週次vzdumpへ含め、DB喪失時は
+パスワードと固定OIDC subjectで復旧する。[Authelia運用](../operations/authelia.md)を参照する。
+既存サイトのgateとOIDCは未設定で、現在の各アプリの認証は維持する。本番反映は未検証。
 
 hf-downloaderはDagu + `hf download`でmodel/datasetを順次取得する。
 実行履歴・ログ・キュー・管理者・HF_HOME・ロックはApps VMローカルnamed volumeに置き、backupせず喪失を許容する。

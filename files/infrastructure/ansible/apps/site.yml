@@ -58,6 +58,10 @@
           migration and an Apps VM IPv4 address inside 100.64.0.0/10.
       when: internal_records_use_tailnet_ip | default(false) | bool
 
+    - name: Validate runtime secrets before changing host services
+      ansible.builtin.import_tasks: roles/secrets/tasks/validate.yml
+      when: application_cutover_confirmed | default(false) | bool
+
     - name: Check whether a previous run installed the public DNS drop-in
       ansible.builtin.stat:
         path: /etc/systemd/resolved.conf.d/50-homelab.conf

@@ -23,6 +23,7 @@ Proxmox VE 192.168.10.11
 │   ├── Open WebUI
 │   ├── sparkDash (DGX remote monitor)
 │   ├── SearXNG + MCP
+│   ├── authelia (ログイン基盤。既存サイトのゲートは未設定)
 │   ├── hf-downloader (モデル・データセット取得キュー)
 │   ├── Homepage (サービスリンク集)
 │   └── Gatus + Healthchecks.io dead-man
@@ -32,7 +33,7 @@ Proxmox VE 192.168.10.11
 └── Hermes Runner VM                  192.168.10.105 (実行・隔離ブラウザ、repo定義・未構築)
 ```
 
-Compose定義は12 projects / 13 servicesです。sparkDashの初回反映は[運用手順](docs/operations/sparkdash.md)に従います。
+Compose定義は13 projects / 14 servicesです。sparkDashの初回反映は[運用手順](docs/operations/sparkdash.md)に従います。
 
 Hermesの常駐エージェントはApps VMとは別の2台（Agent VM / Runner VM）で動かします。両VMともtailnetには参加せず、
 Apps VMの15分reconcileの対象外で、`make ansible-apply-agent`で手動反映します。初回構築と運用は
@@ -67,6 +68,7 @@ VLAN 10はServer、20はTrusted、30はIoT、40はGuestです。VLAN 11と63は�
 - [Open WebUI運用](docs/operations/open-webui.md)
 - [SearXNG / MCP運用](docs/operations/searxng.md)
 - [sparkDash運用](docs/operations/sparkdash.md)
+- [Authelia運用](docs/operations/authelia.md)
 - [hf-downloader運用](docs/operations/hf-downloader.md)
 - [Hermes Agent運用](docs/operations/hermes-agent.md)
 - [Hermes Agentバックアップ運用](docs/operations/hermes-agent-backup.md)

@@ -51,6 +51,25 @@
     group: root
     mode: '0750'
 
+- name: Create the Authelia state volume
+  ansible.builtin.command: docker volume create homelab-authelia_data
+  register: compose_authelia_volume
+  changed_when: false
+
+- name: Inspect the Authelia state volume
+  ansible.builtin.command:
+    argv: [docker, volume, inspect, homelab-authelia_data]
+  register: compose_authelia_volume_inspect
+  changed_when: false
+
+- name: Initialize the non-root Authelia state directory
+  ansible.builtin.file:
+    path: "{{ (compose_authelia_volume_inspect.stdout | from_json)[0].Mountpoint }}"
+    state: directory
+    owner: '10003'
+    group: '10003'
+    mode: '0700'
+
 - name: Render the host-specific Compose environment
   ansible.builtin.template:
     src: compose.env.j2
@@ -70,7 +89,7 @@
   ansible.builtin.shell: |
     set -eu
     compose_root={{ compose_install_dir | quote }}/files/services/compose
-    for project in edge dns samba stashpad-prod stashpad-staging sillytavern open-webui searxng sparkdash hf-downloader homepage monitoring; do
+    for project in edge dns authelia samba stashpad-prod stashpad-staging sillytavern open-webui searxng sparkdash hf-downloader homepage monitoring; do
       file="$compose_root/$project/compose.yaml"
       test -r "$file" || { echo "missing Compose project: $file" >&2; exit 1; }
       images_file=$(mktemp)

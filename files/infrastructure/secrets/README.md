@@ -172,7 +172,7 @@ bundleのpathはAnsibleの`runtime_secrets_file`で指定する。配置の実�
 runtime secretやAdGuard設定が変わると`secrets_runtime_changed`が立ち、
 [Compose role](../ansible/apps/roles/compose/tasks/main.yml)がcutover有効時に
 `HOMELAB_FORCE_RECREATE=true`で`homelab-compose-up all`を実行する。
-宣言済みの全12 projectsがforce-recreateされ、DNS・SMBも短時間途切れる。
+宣言済みの全13 projectsがforce-recreateされ、DNS・SMBも短時間途切れる。
 
 `runtime.sops.yaml`はapplication cutoverを有効化する前に必要になる。それまでのフェーズ1 bootstrapでは
 secretを復号せず、containerも起動しない。
@@ -199,7 +199,7 @@ sops_toolbox set files/infrastructure/secrets/runtime.sops.yaml '["hf_downloader
 ```
 
 同じ手順で`chmod 0600`、復号確認、暗号化bundleのreviewを行い、checkout更新後に明示適用する。
-tokenの追加・変更・空への変更でも`secrets_runtime_changed`が立ち、全12 projectsが再作成される。
+tokenの追加・変更・空への変更でも`secrets_runtime_changed`が立ち、全13 projectsが再作成される。
 Daguの初期管理者はbundleに含めず、デプロイ直後に`/setup`で作成する。
 初回反映・確認は[hf-downloader運用](../../../docs/operations/hf-downloader.md)を参照する。
 
@@ -235,3 +235,13 @@ make secrets-scan
 平文は暗号化成功を確認してから削除し、管理端末のstorage暗号化を前提とする。
 既存の plaintext/state scan は全階層の `runtime.yaml` を拒否し、SOPS metadata も全bundleを検査する。
 DGX担当へは承認済みの秘密情報受け渡し経路で secondary の値だけを渡す。docs・ログには書かない。
+
+## AutheliaとOIDC用の鍵
+
+[Authelia運用](../../../docs/operations/authelia.md#鍵の準備)のinventory・生成方法に従う。
+`runtime.yaml.example`の`authelia`全項目と`adguard.password`をapply前に揃える。
+管理端末でのpreflightが不足・形式不正・OIDC clientの平文/digest不一致を検出すると、host変更前に停止する。
+AutheliaのOIDC鍵・固定subject・3 client digest、Open WebUIの平文secret、CaddyのBasic注入値は
+配布する。OIDC provider・既存サイトのgateは未設定である。
+Proxmox/Hermesの平文は鍵の定義と検証だけで、Apps VMへ配らない。
+AdGuardの平文と既存bcryptの一致は管理端末のlibcryptで検証する。
