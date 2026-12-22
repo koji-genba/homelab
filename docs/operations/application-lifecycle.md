@@ -90,13 +90,11 @@ Daguは`auth.mode: none`とAutheliaゲートを使い、`/setup`での管理者�
 Daguの状態はbackup対象外のローカルnamed volumeにあり、喪失時は外側のAutheliaログインを確認し、取得を再投入する。
 モデル・データセット本体はai共有に置き、既存どおりsnapshot対象外・再取得可能として扱う。
 
-Autheliaは新規NFSを要しない。merge → 旧helperのreconcileでcheckout更新 → 新SOPS鍵を揃えて
-`make ansible-apply` → 固定subject・パスキー登録の順とする。apply前でもedgeは新secret/envなしで起動する。
-監視は起動までdownになり得る。pre_tasksのsecret検証をhostサービス変更より前に行い、不足時に停止する。
-詳細と未検証事項は[Authelia運用](authelia.md)を参照する。
-ゲートのmergeは基盤PR #310のansible-apply後に行う。ゲート変更は`authelia`・`edge`・`hf-downloader`の
-reconcileだけで反映し、追加applyは不要。空のBasic envでもCaddyは起動するが、
-Authelia未起動時の12ゲートは502となる。復旧でDaguのゲートを外す場合は
+Autheliaは新規NFSを要しない。新規構築はSOPS鍵を揃えて`make ansible-apply` → 固定subject・パスキー登録の順とする。
+pre_tasksのsecret検証をhostサービス変更より前に行い、不足時に停止する。
+詳細は[Authelia運用](authelia.md)を参照する。
+ゲート変更は`authelia`・`edge`・`hf-downloader`のreconcileだけで反映し、追加applyは不要。
+空のBasic envでもCaddyは起動するが、Authelia未起動時の12ゲートは502となる。復旧でDaguのゲートを外す場合は
 builtinへ同時に戻す。rollbackと再開の順序は[Authelia運用](authelia.md#idpcaddyが停止したとき)に従う。
 
 現在の定義は`edge dns authelia samba stashpad-prod stashpad-staging sillytavern open-webui searxng sparkdash hf-downloader homepage monitoring`の

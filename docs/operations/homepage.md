@@ -22,7 +22,7 @@ custom.jsが無効なら、この追加候補は表示されない（カード�
 - 接続: `homelab_frontend`のみ。host port、host network、Docker socketは使わない
 - 認証: Caddyのtrusted networks制限とAutheliaのCookieSessionゲート
 
-ログインは`auth.kojigenba-srv.com`で行う。旧`GATUS_BASIC_AUTH_*`は配布済みでも参照しない。
+ログインは`auth.kojigenba-srv.com`で行う。
 検索widgetは`showSearchSuggestions: false`で、SearXNGの検索URLをブラウザで別タブに開く。
 サーバー側の検索や候補取得は行わず、SearXNGのゲートで同じsessionを使うため設定変更は不要である。
 Homepage内蔵認証の`HOMEPAGE_AUTH_ENABLED`は設定しない。

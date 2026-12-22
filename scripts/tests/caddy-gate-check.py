@@ -272,9 +272,7 @@ def main():
             gateway = json.loads(docker('network', 'inspect', network))[0]['IPAM']['Config'][0]['Gateway']
             env = ['-e', f'CADDY_TRUSTED_NETWORKS={gateway}/32',
                    '-e', 'ACME_EMAIL=fixture@example.invalid',
-                   '-e', 'CF_API_TOKEN=' + 'a' * 40,
-                   # Removed Basic variables remain harmless even if malformed.
-                   '-e', 'GATUS_BASIC_AUTH_USER=unused', '-e', 'GATUS_BASIC_AUTH_HASH=unused']
+                   '-e', 'CF_API_TOKEN=' + 'a' * 40]
             mount = ['-v', f'{work}/Caddyfile:/etc/caddy/Caddyfile:ro']
             # Validate the production config, including DNS plugin, with empty
             # Basic envs before starting the local TLS version.
