@@ -91,8 +91,9 @@ agent_stack_compression_summary_max_tokens: 32768
 agent_stack_compression_thinking_budget: 16384
 # Chosen with GLM (2026-11-05): high kept nearly all the detail of the server
 # default, thinking off lost some. With DeepSeek, high took 333s and low 252s,
-# and both kept all 12 file names checked (2026-12-23, one run each, without
-# a thinking budget). Use low if summaries hit the 600s timeout.
+# and both kept all 12 file names checked (2026-12-23, one run each, without a
+# thinking budget; with it, high took 286s and 22.8k tokens). Use low if
+# summaries hit the 600s compression ceiling.
 agent_stack_compression_reasoning_effort: high
 
 # Hindsight's structured extraction (retain/consolidate/reflect) uses OpenAI-style

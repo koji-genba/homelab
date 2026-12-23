@@ -999,7 +999,9 @@ secret bundleの復号確認は別枠で`make secrets-decrypt-check-agent`（ide
     thinkingを`8192`までに抑えると、同じ依頼が13,744トークンで完了した。上限は変えず、この値を足す。
   - 圧縮の要約（合成の会話、入力約27,000トークン）は、`high`で333秒・約25,000トークン（所要時間からの推定）、`low`で252秒・19,373トークン。
     上限`32768`に収まり、確認したファイル名12個はどちらも残った。余裕が小さいので`thinking_budget: 16384`を足す。
-    この値での要約と、圧縮開始の26万トークンでの所要時間は未測定。600秒のtimeoutに当たるなら`low`へ下げる。
+    この設定での要約は286秒・22,769トークン(thinking 10,141)で完了した。要約への入力は16万字で切られ、
+    上限いっぱいの入力は未測定。圧縮全体は`compression.context_total_ceiling_seconds`(既定600秒)で打ち切られるので、
+    当たるなら`low`へ下げる。
   - Hindsightの記憶抽出と統合は、固定版imageのコードから`low`とstrict `json_schema`で通った。1回の出力は35〜937トークン。reflectは未確認。
   - サーバーはtool callの往復で`reasoning_content`が無くても応答した。Hermesとompはmodel名の`deepseek`を見て自動で送り返すため、
     追加のキーは要らない。
