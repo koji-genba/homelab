@@ -994,17 +994,41 @@ secret bundleの復号確認は別枠で`make secrets-decrypt-check-agent`（ide
   会話の出力上限`16384`は据え置く。本番反映は未実施で、highの要約が本番でtruncateしなくなるかは未検証。
 - 2026-12-23に既定のmodelを`DeepSeek-V4.1-Flash-1214`へ変え、GLM向けの値を合成データで測り直した（各1回程度）。
   - `reasoning_effort`は`none`・`minimal`・`low`・`medium`・`high`・`xhigh`・`max`を受け付け、既定は`high`。`none`だけがthinkingを切る。
-    `low`〜`high`のthinking量の差は小さい。Hermesの会話は未設定なので`medium`が送られる。
+    `low`〜`high`のthinking量の差は小さい。Hermesの会話は未設定なので`medium`が送られる。（会話の値は同日、次の項で変更）
   - 会話の上限`16384`は、コード作成の依頼1件でthinkingが使い切り、回答が空になった。サーバーの`thinking_budget`で
-    thinkingを`8192`までに抑えると、同じ依頼が13,744トークンで完了した。上限は変えず、この値を足す。
+    thinkingを`8192`までに抑えると、同じ依頼が13,744トークンで完了した。上限は変えず、この値を足す。（同日、次の項で変更）
   - 圧縮の要約（合成の会話、入力約27,000トークン）は、`high`で333秒・約25,000トークン（所要時間からの推定）、`low`で252秒・19,373トークン。
     上限`32768`に収まり、確認したファイル名12個はどちらも残った。余裕が小さいので`thinking_budget: 16384`を足す。
     この設定での要約は286秒・22,769トークン(thinking 10,141)で完了した。要約への入力は16万字で切られ、
     上限いっぱいの入力は未測定。圧縮全体は`compression.context_total_ceiling_seconds`(既定600秒)で打ち切られるので、
-    当たるなら`low`へ下げる。
+    1200秒へ延ばした。要約のトークン上限は変えない。
   - Hindsightの記憶抽出と統合は、固定版imageのコードから`low`とstrict `json_schema`で通った。1回の出力は35〜937トークン。reflectは未確認。
   - サーバーはtool callの往復で`reasoning_content`が無くても応答した。Hermesとompはmodel名の`deepseek`を見て自動で送り返すため、
     追加のキーは要らない。
+- 2026-12-23に、会話のthinkingと出力の上限を大きく増やすと利用者が決めた（ローカル推論で課金が無く、待ち時間が延びてもよい）。
+  `agent.reasoning_effort: high`、`max_tokens: 131072`、`thinking_budget: 98304`、`agent.run_budget_seconds: 7200`とする。
+  - 答えを機械的に採点できる合成問題での比較（各1回、`正誤 / thinkingトークン / 秒`）:
+
+    | 問題 | medium・8192/16384 | high・98304/131072 | max・98304/131072 |
+    | --- | --- | --- | --- |
+    | 小さな言語の評価器（コード） | 正 / 8,193 / 157 | 誤（63/80件） / 11,704 / 217 | 正 / 23,081 / 395 |
+    | 座席の論理パズル | 正 / 6,366 / 94 | 正 / 6,187 / 95 | 正 / 6,128 / 93 |
+    | 桁の条件つき数え上げ（コード） | 正 / 8,193 / 164 | 正 / 26,044 / 452 | 正 / 58,293 / 988 |
+    | 積が立方数になる組の数 | 正 / 8,193 / 119 | 正 / 15,276 / 224 | 正 / 21,017 / 314 |
+
+    8192の設定は4問中3問で上限に当たって考えるのを打ち切られた。ただし正答は減っておらず、この問題数では
+    増やした効果は確認できていない（highの1問の誤りは字句解析で`=`を落としたもの）。`max`は最長988秒かかるため、`high`にした。
+  - 1応答が上限いっぱいまで出力すると、80トークン/秒で約27分、長い応答で実測した61トークン/秒で約36分かかる。他の要求と重なると
+    さらに延びる（未測定）。待てないときは`/stop`で止める。接続を切ると、サーバー側の生成も止まる。
+  - streamingの応答に総時間の打ち切りは無い。固定版Hermesは、LAN内のendpointからチャンクが900秒来ないと切る。
+    `gateway_timeout`・cron・委任先の上限も無通信の時間で、thinkingの受信中は進まない。`providers.glm`に置いていた
+    `request_timeout_seconds`と`stale_timeout_seconds`は、実行時のprovider名が`custom`になるため読まれておらず、削除した。
+  - `run_budget_seconds`は強制停止ではなく、80%（96分）で1度だけ、まとめに入るようmodelへ伝える。
+  - `finish_reason=length`になると、Hermesは本文なら合計4応答まで、tool callなら合計5応答まで自動でやり直す。
+  - 上限はproviderの`extra_body`にあるので、タイトル生成・`background_review`など全ての呼び出しが継承する。画像の説明は
+    streamingではなく`timeout`が総時間になるため、以前の上限（8192/16384）と`timeout: 300`を個別に指定する。
+    タイトル生成とguardはthinkingを切って送られ、30秒で切れる。`background_review`は会話と同じ強さで考えるので、会話の後の処理も長くなる。
+  - 手動の`/compress`は、固定版のWebapp・Desktopの待ち時間が660秒のため、それより長い要約では画面が先に待つのをやめる。
 - AdGuardはHugging Faceのxet CDNをNXDOMAIN化する。回避はモデル事前取得コンテナのresolver変更だけで行い、
   AdGuard設定・TEI実行時の通信は変更しない。
 
