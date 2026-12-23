@@ -19,7 +19,7 @@ worker の計画・依頼文にも同じ制約を書く。npx/uvx は版を固�
 
 - 長時間または放置する作業は `runner-agent-job` を読み、計画から driver を起動する。
   omp を含む3 CLIをどの段階にも選べる。以下の直接起動は短い作業に使う。
-- 安い作業、読むだけの調査、小さな変更は `runner-omp`（DGX glm-5.3-flash）。
+- 安い作業、読むだけの調査、小さな変更は `runner-omp`（DGX のローカルモデル）。
 - 複雑な実装、設計、難しい不具合は `runner-claude` または `runner-codex`。
   本人の指定があれば優先する。失敗を無限に別CLIへ回さず、原因と制限を伝える。
 - 同じcheckoutを複数workerで同時編集しない。DGXはHermes本体と共用なので、

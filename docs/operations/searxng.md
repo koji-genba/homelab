@@ -8,7 +8,7 @@
 - 対象: `searxng` Compose project（`https://searxng.kojigenba-srv.com`と
   `https://mcp-searxng.kojigenba-srv.com/mcp`）
 
-DGX SparkのvLLMで動かすmodel（`glm-5.3-flash`）に、web検索とpage取得のtoolを与える。SearXNGが
+DGX Sparkで動かすmodel（2026-12時点で`DeepSeek-V4.1-Flash-1214`）に、web検索とpage取得のtoolを与える。SearXNGが
 複数の検索engineを束ね、その前に置いたMCP server（`mcp-searxng`、Streamable HTTP）がtoolとして
 公開する。利用側はOpen WebUIと、信頼networkにある他のMCP clientである。
 

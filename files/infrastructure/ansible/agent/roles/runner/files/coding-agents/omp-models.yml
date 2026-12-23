@@ -9,7 +9,10 @@ providers:
       supportsReasoningEffort: true
       maxTokensField: max_tokens
     models:
-      - id: glm-5.3-flash
+      # omp recognizes "deepseek" in the id and sends reasoning_content back on
+      # tool-call turns by itself, so no extra compat keys are needed. Keep the
+      # id equal to agent_stack_llm_model (agent-runner-scope-fixture checks it).
+      - id: DeepSeek-V4.1-Flash-1214
         contextWindow: 1048576
         maxTokens: 65536
         input: [text, image]

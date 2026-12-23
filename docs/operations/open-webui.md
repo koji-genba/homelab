@@ -83,7 +83,7 @@ mountを描画した後にmarkerが無いと、mount guardが**全project**で�
 
 `https://openwebui.kojigenba-srv.com`を開く。**最初に作成したaccountが管理者になる**ので、反映
 直後にすぐ作成する。以降のsign-upは管理者が承認するまで`pending`のままである。model選択に
-`glm-5.3-flash`が出ることを確認する。
+DGXのモデル（2026-12時点で`DeepSeek-V4.1-Flash-1214`）が出ることを確認する。
 
 ## Autheliaでのログイン
 

@@ -1,6 +1,6 @@
 ---
 name: runner-omp
-description: RunnerのSSH backendからompを起動し、DGXのglm-5.3-flashで調査・小さな変更とテストを行う。
+description: RunnerのSSH backendからompを起動し、DGXのローカルモデルで調査・小さな変更とテストを行う。
 platforms: [linux]
 ---
 
@@ -12,7 +12,7 @@ VM に残る変更は提案・合図まで停止する制約を worker の依頼
 npx/uvx の取得実行は `runner-coding` の版固定ルールに従う。
 
 `runner-coding` の作業場所と秘密の扱いを守る。隔離境界は Runner VM。管理済みの
-`dgx/glm-5.3-flash` を使う。DGX は Hermes 本体と共用なので同時起動を避ける。
+既定モデル（`dgx` provider）を使う。DGX は Hermes 本体と共用なので同時起動を避ける。
 
 短い作業では先に `mkdir -p /srv/agent-work/results/<task-id>` を実行する。
 stdin は `</dev/null` で閉じ、PTY は付けない。

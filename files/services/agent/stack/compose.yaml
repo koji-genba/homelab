@@ -8,7 +8,7 @@
 #
 # Everything runs on one bridge; only Hermes Webapp is published on the Agent
 # LAN IP, with an Apps-only nftables guard. The memory services stay private.
-# Hermes reaches outward (Discord, the GLM endpoint on 192.168.10.51, and the
+# Hermes reaches outward (Discord, the DGX endpoint on 192.168.10.51, and the
 # Apps VM FQDNs mapped below). The memory stack is reachable only from this project.
 #
 # Restart policy: every long-running service uses `restart: unless-stopped`.
@@ -260,7 +260,7 @@ services:
       HINDSIGHT_API_RERANKER_MAX_CANDIDATES_LOW: "${HINDSIGHT_RERANKER_MAX_CANDIDATES_LOW:?set HINDSIGHT_RERANKER_MAX_CANDIDATES_LOW}"
       HINDSIGHT_API_RERANKER_MAX_CANDIDATES_MID: "${HINDSIGHT_RERANKER_MAX_CANDIDATES_MID:?set HINDSIGHT_RERANKER_MAX_CANDIDATES_MID}"
       HINDSIGHT_API_RERANKER_MAX_CANDIDATES_HIGH: "${HINDSIGHT_RERANKER_MAX_CANDIDATES_HIGH:?set HINDSIGHT_RERANKER_MAX_CANDIDATES_HIGH}"
-      # --- LLM: the existing GLM endpoint (OpenAI-compatible). --------------
+      # --- LLM: the shared DGX endpoint (OpenAI-compatible). ----------------
       # Hindsight's "openai" provider refuses to start with an empty key even
       # though tensorfold ignores Authorization, so send a fixed dummy. It is
       # not a credential; the endpoint authenticates nothing.
@@ -283,17 +283,19 @@ services:
       # Retain's limit must exceed the 3000-character chunk size (startup check).
       HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS: "8192"
       HINDSIGHT_API_CONSOLIDATION_MAX_COMPLETION_TOKENS: "8192"
-      # GLM exhausted 4096 even for one fact. Use a finite 8192 ceiling and
-      # small two-fact batches rather than the default eight-fact batches.
+      # GLM exhausted 4096 even for one fact; DeepSeek used 445 tokens for a
+      # two-fact batch (2026-12-23). Keep the finite 8192 ceiling and small
+      # two-fact batches rather than the default eight-fact batches.
       HINDSIGHT_API_CONSOLIDATION_LLM_BATCH_SIZE: "2"
       HINDSIGHT_API_REFLECT_MAX_COMPLETION_TOKENS: "8192"
       # --- Telemetry / tracing off. ---
       HINDSIGHT_API_LLM_TRACE_ENABLED: "false"
       HINDSIGHT_API_OTEL_TRACES_ENABLED: "false"
-      # OpenAI-style strict json_schema is enabled: the GLM endpoint accepts it
-      # (verified on the main side 2026-10-17) and returned schema-conformant
-      # JSON, so extraction uses the grammar-constrained path instead of the soft
-      # schema-in-prompt + json_object fallback.
+      # OpenAI-style strict json_schema is enabled: the DGX endpoint accepts it
+      # and returned schema-conformant JSON (rechecked with DeepSeek and this
+      # image's retain and consolidation schemas 2026-12-23), so extraction uses
+      # the grammar-constrained path instead of the soft schema-in-prompt +
+      # json_object fallback.
       HINDSIGHT_API_LLM_STRICT_SCHEMA: "${HINDSIGHT_LLM_STRICT_SCHEMA:?set HINDSIGHT_LLM_STRICT_SCHEMA}"
     networks:
       - internal
