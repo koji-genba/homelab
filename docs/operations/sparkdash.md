@@ -80,7 +80,8 @@ ssh -i ~/sparkdash_monitor_id sparkdash-monitor@192.168.10.51 'id; nvidia-smi -L
 ssh -i ~/sparkdash_monitor_id sparkdash-monitor@192.168.10.52 'id; nvidia-smi -L; sudo -n true'
 ```
 
-DGXは`192.168.10.51`と`192.168.10.52`のNVIDIA GB10で、GLM-5.3-flashを2台に分割して実行する。
+DGXは`192.168.10.51`と`192.168.10.52`のNVIDIA GB10。導入時（2026-10）はGLM-5.3-flashを2台に分割して実行していた。
+2026-12時点のmodelは`DeepSeek-V4.1-Flash-1214`で、2台に分割しているかは未確認。
 vLLM APIはheadの`.51:8000`だけでlistenし、workerの`.52:8000`はclosedである。
 Apps VM上で両hostの22と8000への到達性を次の形で確認した。`.52:8000`の失敗は想定どおりである。
 

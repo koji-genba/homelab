@@ -61,30 +61,44 @@ agent_stack_mcp_searxng_url: "https://{{ agent_stack_mcp_searxng_fqdn }}/mcp"
 # The single shared inference endpoint (DGX tensorfold serve). No API key, no
 # fallback provider: the endpoint is the only one.
 agent_stack_llm_base_url: http://192.168.10.51:8000/v1
-agent_stack_llm_model: glm-5.3-flash
+# The server answers to any model name, but the clients read it: Hermes and omp
+# send reasoning_content back on every assistant turn when it says "deepseek".
+# The Runner's omp files hold the same id (agent-runner-scope-fixture compares).
+agent_stack_llm_model: DeepSeek-V4.1-Flash-1214
 # Keep background extraction/consolidation/reflect off the interactive path.
 agent_stack_llm_max_concurrent: 1
-# The local GLM accepted low effort: the same strict-schema probe used 8 output
-# tokens with no reasoning text vs 69 with its default. Keep background work light.
+# Keep background work light. DeepSeek extracted the same facts from three
+# synthetic conversations at low and at high (2026-12-23), but low does not
+# switch thinking off: 29-557 reasoning tokens per call.
 agent_stack_hindsight_reasoning_effort: low
 # Report the server's actual window; bound per-turn work separately with the
 # compression threshold.
 agent_stack_llm_context_length: 1048576
 agent_stack_llm_max_output_tokens: 16384
-# Stay within the observed working range of roughly 260k-280k prompt tokens.
+# Thinking counts against that cap. Without a budget DeepSeek spent all 16384
+# tokens thinking on one coding request and answered nothing; with 8192 the same
+# request finished at 13744 (2026-12-23). `thinking_budget` is a request field of
+# the DGX server (tensorfold). Every Hermes call to the endpoint inherits it.
+agent_stack_llm_thinking_budget: 8192
+# Stay within the working range of roughly 260k-280k prompt tokens observed
+# with GLM; DeepSeek has not been measured at that size.
 agent_stack_compression_threshold_tokens: 262144
-# Keep thinking enabled for summaries: high used 7.4k total output tokens;
-# the default (presumed max) used 21k, exceeding the inherited 16384 cap.
+# Thinking counts against this cap. DeepSeek needs far more of it than GLM did
+# (7.4k tokens at high): summarizing a synthetic 27k-token conversation used
+# about 25k tokens at high (estimated from the elapsed time) and 19k at low.
 agent_stack_compression_summary_max_tokens: 32768
-# High preserved nearly the default's detail in 189s vs 487s;
-# thinking off lost detail.
+# Half the cap for thinking (10.8k used at low), half for the text (8.5k).
+agent_stack_compression_thinking_budget: 16384
+# Chosen with GLM (2026-11-05): high kept nearly all the detail of the server
+# default, thinking off lost some. With DeepSeek, high took 333s and low 252s,
+# and both kept all 12 file names checked (2026-12-23, one run each, without
+# a thinking budget). Use low if summaries hit the 600s timeout.
 agent_stack_compression_reasoning_effort: high
 
 # Hindsight's structured extraction (retain/consolidate/reflect) uses OpenAI-style
-# strict json_schema. The GLM endpoint accepts it: the main-side check sent a
-# strict {"type":"json_schema","json_schema":{"strict":true,...}} request once and
-# got schema-conformant JSON back (2026-10-17). Stability against Hindsight's full
-# schema is confirmed in the integration test, so the strict path is the default.
+# strict json_schema. The DGX endpoint accepts it: with DeepSeek, the pinned
+# image's own retain and consolidation calls returned schema-conformant JSON
+# (2026-12-23). Reflect was not rechecked.
 agent_stack_hindsight_strict_schema: true
 
 # --- Embedding / rerank (TEI CPU, pinned revisions) --------------------------

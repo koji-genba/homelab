@@ -246,6 +246,12 @@ for _ in range(4):
             context[key] = env.from_string(value).render(**context)
 config = yaml.safe_load(env.from_string((roles / "agent_stack/templates/config.yaml.j2").read_text()).render(**context))
 assert config["_config_version"] == 54
+# One model everywhere: the DGX answers to any name, so drift would go unnoticed.
+omp_dir = roles / "runner/files/coding-agents"
+omp_models = yaml.safe_load((omp_dir / "omp-models.yml").read_text())["providers"]["dgx"]["models"]
+model = context["agent_stack_llm_model"]
+assert [m["id"] for m in omp_models] == [model]
+assert yaml.safe_load((omp_dir / "omp-config.yml").read_text())["modelRoles"]["default"] == f"dgx/{model}"
 assert "backend" not in config["browser"]
 assert config["browser"]["cdp_url"] == "http://127.0.0.1:9222"
 assert config["sessions"]["auto_prune"] is False

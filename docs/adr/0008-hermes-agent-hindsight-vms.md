@@ -265,3 +265,11 @@ mental modelも返さないが、world/experience/observationの検索は週次�
 cron + Skillで週次振り返りを行う採用方針は維持する。既存skillはAnsibleの`force: false`で
 保護されるため、更新には個別のファイル反映が必要。手順と未検証範囲は
 [運用手順](../operations/hermes-agent.md#記憶の運用)を参照する。
+
+### 2026-12-23補足: 推論モデルをDeepSeekへ変更
+
+DGXで動くモデルが`DeepSeek-V4.1-Flash-1214`へ替わり、利用者は今後もこれを前提にすると決めた。HermesとHindsight、
+Runnerのompの既定をこの名前に揃える。本文の`glm-5.3-flash`は採用当時の記録として残す。
+providerのキー`glm`（`custom:glm`）は、既存のsessionやcron jobの参照を壊さないため変えない。
+会話の出力上限をthinkingだけで使い切る例があったため、サーバーの`thinking_budget`を併用する。
+測定値は[運用手順](../operations/hermes-agent.md#既知の制約未決事項)を参照する。

@@ -12,10 +12,13 @@ _config_version: 54
 model:
   # Single self-hosted endpoint (DGX tensorfold serve, OpenAI-compatible). There
   # is only one endpoint, so there is no fallback provider.
+  # `glm` is only the endpoint's key, kept from the first model served there.
+  # Sessions, pinned cron jobs and picks saved in the Webapp store `custom:glm`;
+  # after a rename Hermes rejects them as an unknown provider.
   provider: custom:glm
   default: {{ agent_stack_llm_model }}
   api_mode: chat_completions
-  # The DGX endpoint accepts images (verified 2026-10-18).
+  # The DGX endpoint accepts images (rechecked with DeepSeek 2026-12-23).
   supports_vision: true
   # Report the server's actual window; compression separately bounds per-turn work.
   context_length: {{ agent_stack_llm_context_length }}
@@ -29,8 +32,10 @@ providers:
     request_timeout_seconds: 900
     stale_timeout_seconds: 300
     # Bound the response so one turn cannot run away on the shared endpoint.
+    # The thinking budget keeps part of that bound for the answer.
     extra_body:
       max_tokens: {{ agent_stack_llm_max_output_tokens }}
+      thinking_budget: {{ agent_stack_llm_thinking_budget }}
 
 # Start compression within the observed working prompt range.
 compression:
@@ -50,9 +55,12 @@ timezone: {{ agent_stack_timezone }}
 # in the Webapp is written to this file and lost on the next apply.
 display:
   language: ja
+  # Desktop tips and guided tours: off (user choice, 2026-12).
+  in_app_tips: false
+  in_app_tours: false
 
 agent:
-  # Send attached images directly to GLM; keep the local auxiliary for tool use.
+  # Send attached images directly to the main model; keep the local auxiliary for tool use.
   image_input_mode: native
   # Unused content-upload tools must not be exposed to the model.
   disabled_toolsets:
@@ -88,7 +96,7 @@ terminal:
   credential_files: []
 
 approvals:
-  # Flagged commands go first to the local GLM guard (thinking off): clearly
+  # Flagged commands go first to the local DGX guard (thinking off): clearly
   # safe ones run, dangerous ones are denied, and uncertain/failed reviews still
   # reach a human on Discord. Unattended and cron runs never auto-approve.
   mode: smart
@@ -251,11 +259,12 @@ auxiliary:
     timeout: 600
     no_progress_timeout: 120
     max_concurrency: 1
-    # Default (presumed max) thinking exhausted the inherited cap and truncated summaries.
-    # Lower effort to high and give summaries their own output budget.
+    # Thinking counts against the output cap, so summaries get their own limits.
+    # Measurements are next to the variables in defaults/main.yml.
     reasoning_effort: {{ agent_stack_compression_reasoning_effort }}
     extra_body:
       max_tokens: {{ agent_stack_compression_summary_max_tokens }}
+      thinking_budget: {{ agent_stack_compression_thinking_budget }}
   title_generation:
     provider: auto
   background_review:
@@ -266,15 +275,14 @@ auxiliary:
     model: {{ agent_stack_llm_model }}
     base_url: {{ agent_stack_llm_base_url }}
   approval:
-    # Thinking off gives fast (~0.5s) verdicts; thinking on was slower and
-    # approved curl | bash in testing.
+    # Thinking off: DeepSeek judged 16 sample commands the same way with it on
+    # or off (no dangerous one approved, 2026-12-23), in 0.3-0.7s, not 1-2s.
+    # The server's own switch, so it does not depend on a model's chat template.
     provider: custom:glm
     model: {{ agent_stack_llm_model }}
     base_url: {{ agent_stack_llm_base_url }}
     timeout: 30
-    extra_body:
-      chat_template_kwargs:
-        enable_thinking: false
+    reasoning_effort: none
 
 # Hermes latches first-touch hints by rewriting config.yaml, which the next
 # apply then reverts. Pre-mark the gateway hints as seen, and keep the

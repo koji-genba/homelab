@@ -36,9 +36,9 @@ Runner VM 192.168.10.105 (VMID 105, VLAN 10, tailnet外)
   hermes-browser ヘッドレスChromium（CDPはlocalhostのみ）
 ```
 
-- 推論はDGXの単一エンドポイント`http://192.168.10.51:8000/v1`（`glm-5.3-flash`、OpenAI互換API、
+- 推論はDGXの単一エンドポイント`http://192.168.10.51:8000/v1`（`DeepSeek-V4.1-Flash-1214`、OpenAI互換API、
   実体は`tensorfold serve`）を共用する。fallback providerは無い。画像入力も同じDGXへ送る
-  （2026-10-18に画像を送って動作を確認）。
+  （2026-12-23にDeepSeekへ画像を送って動作を確認）。
 - Agent stackは`files/services/compose/`の外にあるため、Apps VMの15分reconcile・起動helper・digest gate・
   `scripts/compose-config.sh`の対象にならない。変更は`make ansible-apply-agent`で人が反映する。
 - 両VMとも`192.168.10.0/24`（Server VLAN）にあり、IPはTerraform変数と`group_vars/{agent,runner}.yml`が正。
@@ -52,7 +52,7 @@ Runnerの閲覧・コマンド、監視通知・任意のdead-man通知は意図
 TTS・STT・画像生成は使わない。組み込みの`web`ツールセット（`web_search`・`web_extract`）は`agent.disabled_toolsets`で外し、検索も本文取得もMCP searxngに揃える。`web.*`は外部SaaSへ切り替わらないよう、検索専用の`searxng`を指定したまま残す。
 TTSはツール非公開に加え、command型providerを`/bin/false`へ向けて保存済みvoice modeでも送信を防ぐ。
 `voice.auto_tts: false`も明示する。command型providerはEdgeの利用可否チェックを通らないため、Edgeのlazy installも起きない。
-画像添付は`image_input_mode: native`でmainのGLMへ直接渡し、`vision_analyze`用の`auxiliary.vision`もDGXへ固定する。
+画像添付は`image_input_mode: native`でmainのモデルへ直接渡し、`vision_analyze`用の`auxiliary.vision`もDGXへ固定する。
 shared metricsの収集・送信、skill sync、Nous guest、connectors、外部monitoring exportは明示的に無効にする。
 shared metricsには`offer_version: 2`も書く。無いと「No thanks」が未確定と読まれ、Webapp等の対話画面で再度尋ねられ、回答時の追記が次のapplyの差分になる。
 最初のメッセージでのプロフィール作り（同意後に`web_search`で本人の公開情報を調べる流れ）は`onboarding.profile_build: "off"`で止める。
@@ -447,10 +447,25 @@ role `agent_stack`がテンプレートから描画する。週次振り返りcr
 変更はrepoで`group_vars`や
 `roles/agent_stack/templates/`を編集し、`make ansible-apply-agent`で反映する。`config.yaml`は毎回上書きされる
 ため、VM上で直接編集しない。同じ内容・属性ならtemplate taskは`ok`となる。Hermesにも設定を保存する経路があり、
-runtime側で変わった内容は次回applyで戻る。Webappの設定画面でcontext等を変更しても、次の
-`make ansible-apply-agent`で上書きされる。「コンテキストウィンドウ」に0（自動検出）を保存しても、
-上流の不具合で既存値が復活して元の値に戻る（2026-11-05確認）。DGXの`/v1/models`は長さを返さないため、
-自動検出には頼れない。
+runtime側で変わった内容は次回applyで戻る。Webappの設定画面でmodel・context・表示等を変更しても、次の
+`make ansible-apply-agent`で上書きされるので、残したい変更はrepoへ入れる。
+「コンテキストウィンドウ」に0（自動検出）を保存しても、上流の不具合で既存値が復活して元の値に戻る（2026-11-05確認）。
+DGXの`/v1/models`は2026-12-23時点で長さ（1048576）を返すが、値はrepoの`agent_stack_llm_context_length`で固定する。
+
+apply前に、画面で変えた内容をAgent VMで確認する。Hermesは設定を読むたびに、内容が変わっていれば
+`config.yaml`の控えを`backups/config/`へ残す（新しい5件まで。名前の時刻はAsia/Tokyo）。前回のapply直後の控えが
+Ansibleの描画した内容なので、現在のファイルと比べる。
+
+```sh
+sudo ls -1 /srv/agent/hermes/backups/config/
+# 前回のapplyの時刻の直後にある控えを選ぶ
+sudo diff -u /srv/agent/hermes/backups/config/config.yaml.good.<YYYYMMDD-HHMMSS> /srv/agent/hermes/config.yaml
+```
+
+差分が無ければ、applyで消える変更は無い。`+`の行は次のapplyで消えるので、残すものはrepoのテンプレートか変数へ写す。
+画面で6回以上変えると前回のapply直後の控えは残っていないことがある。`config.yaml`にはDiscordのchannel IDが
+入るため、出力を公開の場所へ貼らない。`ansible-playbook --check`は、bundleの復号がcheck modeで飛ばされて
+検証で止まるため使えない。
 Hermesのimageは起動のたびに`config.yaml`を`chmod 640`するため、Ansibleも0640で置く（0600だと再起動のたびに差分になる）。
 
 起動時に読むファイルの変更は、Compose自身が検出する（**本番未反映**）。Composeはbind mountの中身を見ないため、
@@ -484,8 +499,14 @@ Discordのスラッシュコマンドは、Hermesが起動時に登録する。�
 
 ### モデルと推論の変更
 
-- 推論endpointを変える場合は`group_vars/agent.yml`の`agent_stack_llm_base_url` / `agent_stack_llm_model`等を
-  編集してapplyする。エンドポイントは1つだけなのでfallbackは設定しない。
+- 推論endpointやmodelを変える場合は`roles/agent_stack/defaults/main.yml`の`agent_stack_llm_base_url` /
+  `agent_stack_llm_model`等を編集してapplyする。Runnerのompの2ファイル（`roles/runner/files/coding-agents/`の
+  `omp-config.yml`・`omp-models.yml`）のmodel名も同じ値にする（`make agent-runner-scope-fixture`が一致を確認する）。
+  エンドポイントは1つだけなのでfallbackは設定しない。
+- providerのキー`glm`（`custom:glm`）はmodelが変わっても変えない。既存のsession、modelを固定したcron job、画面で保存した
+  選択がこの名前で参照し、変えると固定版Hermesは`Unknown provider 'custom:glm'`で失敗する（2026-12-23にimageで確認）。
+- DGXのサーバーはmodel名が何でも応答する。別のmodelへ替えたら、thinkingの切り方、guardの判定、strict `json_schema`、
+  画像、要約の出力量を測り直す（DeepSeekでの結果は「既知の制約・未決事項」）。
 - embeddingを変える場合は`agent_stack_embedding_*`のモデル名・revision・task prefix・入力上限を同時に更新する。
   embeddingはapply時にdownload-onlyコンテナで事前取得する。rerankerは上記ORT imageのexporterを変更し、
   一致検査を通したimageのdigestを転記する。候補数・token上限を変える場合はAnsible/Composeも合わせる。
@@ -836,12 +857,15 @@ Runner の疎通失敗を直接示すものではない。運用者の確認で�
   誤記憶があれば元発話と照合してbank修復・再構築を判断する。
 - 2026-11-23のユーザー決定で、使用量が約95%に達していた組み込み記憶の上限を各5,000文字に引き上げる。
   `MEMORY.md`は`memory.memory_char_limit`（従来2,200）、`USER.md`は`memory.user_char_limit`（従来1,375）で設定する。
-- 2026-10-25: コマンド承認を`approvals.mode: smart`へ変更し、ローカルGLM guard（thinking off）で一次判定する。
+- 2026-10-25: コマンド承認を`approvals.mode: smart`へ変更し、ローカルguard（当時はGLM、thinking off）で一次判定する。
   manualでは無害な`python -c`・heredoc・`bash -lc`や全`execute_code`も承認対象となり、
   2026-10-19〜2026-10-25にDiscord承認ボタンが33回押された。thinking offは判定が約0.5秒と速く、運用者の出力上限なしの直接リプレイでは
   thinking onは1.5〜9秒かかり、offでESCALATEとなる`curl | bash`をAPPROVEし、SSH鍵POSTもDENYではなく
   ESCALATEとしたためoffにする。上流guardは16 tokensを指定するが、pinned imageのcustom経路は
   `max_tokens`を送信しないため、本番で16 tokensを推論に使い切ることが理由ではない。
+  2026-12-23にDeepSeekで測り直し、固定版imageのguardへ安全6件・危険10件のコマンドを判定させた。危険なものは
+  thinkingの有無によらずAPPROVEされず（`curl | bash`とSSH鍵POSTはESCALATE）、安全なものは全てAPPROVEだった。offは0.3〜0.7秒、
+  low・highは約1〜2秒なのでoffを維持し、指定はmodelのchat templateに依存しない`reasoning_effort: none`へ変えた。
   明確に安全な操作は通し、危険な操作は拒否する。認証情報・Hermes状態の読み取り/送信、ローカルデータの外部送信、
   インターネットから取得したコードの実行は`smart_policy`で人へ回す方針とし、不確実・失敗時もDiscordで確認する。
   この方針は上流detectorがフラグを立てたコマンドに対するもので、全コマンドの検査を保証しない。cron・無人実行は自動承認しない。
@@ -956,11 +980,11 @@ secret bundleの復号確認は別枠で`make secrets-decrypt-check-agent`（ide
 - Discordのbot token・channel、運用webhookはsecret bundleが正であり、repoには置かない。
 - 推論エンドポイントには優先度機構が無い。背景処理の同時実行を1へ絞ることで会話への影響を抑えるが、
   会話ターンを構造的に優先させる仕組みは持たない。
-- GLM endpointはOpenAI互換のstrict `json_schema`を受理することを2026-10-17に確認した。
-  ローカル結合試験では実際の抽出・統合スキーマを処理できた。ただし初期consolidationで出力上限に当たり、
+- DGXのendpointはOpenAI互換のstrict `json_schema`を受理する（GLMで2026-10-17、DeepSeekで2026-12-23に確認）。
+  GLMでのローカル結合試験では実際の抽出・統合スキーマを処理できた。ただし初期consolidationで出力上限に当たり、
   reasoning effortと有限の出力上限を調整し救済した。無人で常に完走することや記憶の正確性までは保証しない。
 - `memory.write_approval: false`、`skills.write_approval: true`は2026-10-17にユーザー決定済み。
-  2026-10-25のコマンド承認は`smart`（GLM guard、thinking off）へ変更。方針・Always Allow禁止は「記憶の運用」を参照。
+  2026-10-25のコマンド承認は`smart`（ローカルguard、thinking off）へ変更。方針・Always Allow禁止は「記憶の運用」を参照。
 - 2026-11-05に`context_length: 1048576`、圧縮開始`262144`トークン、要約は`reasoning_effort: high`・出力上限`32768`と決定した。
   サーバーの実際の窓を伝え、1ターンの作業量は26〜28万トークンの実績がある範囲で圧縮の閾値により絞る。
   要約は指定なし（サーバー既定、maxとみられる）でthinkingを含む出力合計が21,127トークンとなり、継承した上限`16384`で`finish_reason=length`になっていた。
@@ -968,6 +992,17 @@ secret bundleの復号確認は別枠で`make secrets-decrypt-check-agent`（ide
   比較は1会話で各設定1回ずつ、キャッシュなしで実施し、thinking off（118秒・出力合計4,050トークン）は詳細が欠けた。
   DGX側の文書（edgexpert-ai-stack）もGLM-5.3-Flashのthinking offは品質が落ちるとして勧めず、強さは`reasoning_effort`で調整する方針としている。
   会話の出力上限`16384`は据え置く。本番反映は未実施で、highの要約が本番でtruncateしなくなるかは未検証。
+- 2026-12-23に既定のmodelを`DeepSeek-V4.1-Flash-1214`へ変え、GLM向けの値を合成データで測り直した（各1回程度）。
+  - `reasoning_effort`は`none`・`minimal`・`low`・`medium`・`high`・`xhigh`・`max`を受け付け、既定は`high`。`none`だけがthinkingを切る。
+    `low`〜`high`のthinking量の差は小さい。Hermesの会話は未設定なので`medium`が送られる。
+  - 会話の上限`16384`は、コード作成の依頼1件でthinkingが使い切り、回答が空になった。サーバーの`thinking_budget`で
+    thinkingを`8192`までに抑えると、同じ依頼が13,744トークンで完了した。上限は変えず、この値を足す。
+  - 圧縮の要約（合成の会話、入力約27,000トークン）は、`high`で333秒・約25,000トークン（所要時間からの推定）、`low`で252秒・19,373トークン。
+    上限`32768`に収まり、確認したファイル名12個はどちらも残った。余裕が小さいので`thinking_budget: 16384`を足す。
+    この値での要約と、圧縮開始の26万トークンでの所要時間は未測定。600秒のtimeoutに当たるなら`low`へ下げる。
+  - Hindsightの記憶抽出と統合は、固定版imageのコードから`low`とstrict `json_schema`で通った。1回の出力は35〜937トークン。reflectは未確認。
+  - サーバーはtool callの往復で`reasoning_content`が無くても応答した。Hermesとompはmodel名の`deepseek`を見て自動で送り返すため、
+    追加のキーは要らない。
 - AdGuardはHugging Faceのxet CDNをNXDOMAIN化する。回避はモデル事前取得コンテナのresolver変更だけで行い、
   AdGuard設定・TEI実行時の通信は変更しない。
 
@@ -1083,7 +1118,7 @@ Bun は npm の glibc バイナリを直接固定するため、Bun のインス
   旧版が置いた同じ3行の `~/.codex/config.toml` は既存 Runner に残る。値は同じで害はないが、
   system の既定を変えるときは本人がその3行を消す。
 - omp は `~/.omp/agent/config.yml` と `models.yml` を Ansible で配布する。
-  既定モデルは `dgx/glm-5.3-flash`。接続先は OpenAI 互換の `http://192.168.10.51:8000/v1`、
+  既定モデルは `dgx/DeepSeek-V4.1-Flash-1214`。接続先は OpenAI 互換の `http://192.168.10.51:8000/v1`、
   `auth: none` でログイン不要。context 1048576、output 65536、developer role 無効、`max_tokens` を使う。
   OTLP export、起動時の更新チェック、自動更新、Marketplace 更新チェック、メモリ連携、
   project MCP 設定、Spotlight 実験とエラー時のモデル切り替えを無効にする。
@@ -1186,7 +1221,7 @@ Nodeの最低版と設定schema・skillのフラグも更新ごとに確認す�
   `omp --version </dev/null`、導入先の書き込み不可を確認。移行済み Runner では旧 launcher・管理設定・skill の削除も確認。
 - 小さな試験用 repo で3 CLIの変更・テスト・終了通知・構造化結果を確認。omp は下記の短い
   非対話試験と agent-job の同一段階の resume・次段階の新規 session を確認。
-- Codex の sandbox、omp の GLM tool calling と DGX の競合を確認。
+- Codex の sandbox、omp の DeepSeek tool calling と DGX の競合を確認。
 - RunnerからDGX TCP/8000だけが通り、同hostの他port・他LAN宛は拒否されることを確認。
 - 通常実行後の設定と認証維持、連続2回目 apply の changed=0、backupのhome除外を確認。
 - smart approvalで通常CLI起動を許可し、資格情報読み取り/送信をESCALATEするか確認。
@@ -1235,7 +1270,7 @@ agent-job resume task-01 --deadline-hours 6 --max-launches 60 --max-consecutive-
 旧 `cli=dsh` を持つ新規計画と、同 CLI の未完了段階がある保存済み計画はエラーになる。
 差分と checkpoint を確認して `cli=omp` の新しい計画を作る。omp の生トランスクリプトは
 `~/.omp/agent-job-sessions/<id>/<stage>/` に保存され、Runner-work backup の対象外。
-重い段階を omp（GLM）に任せる計画は、最後に実装とは別の CLI（claude / codex）で
+重い段階を omp（DGX のローカルモデル）に任せる計画は、最後に実装とは別の CLI（claude / codex）で
 レビューする段階を置く。claude / codex の実装も大規模なら同様にするのが望ましい。
 base との差分と commit を読み、全テストの再実行、境界値・エラー経路・仕様との差の検証、
 小さな修正と再試験まで行う。重大な未解決は `AGENT_JOB_STATUS: blocked` で公開を止め、通知対象にする。
