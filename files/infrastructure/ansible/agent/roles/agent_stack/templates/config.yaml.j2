@@ -29,9 +29,11 @@ providers:
     transport: chat_completions
     default_model: {{ agent_stack_llm_model }}
     context_length: {{ agent_stack_llm_context_length }}
-    request_timeout_seconds: 900
-    stale_timeout_seconds: 300
-    # Bound the response so one turn cannot run away on the shared endpoint.
+    # No request_timeout_seconds / stale_timeout_seconds here: v0.23.4 looks them
+    # up by the runtime provider name ("custom"), not this key, so they did
+    # nothing. Its own rule for a LAN endpoint applies: a stream is cut after
+    # 900s without a chunk, however long the whole response takes.
+    # Bound each response so a runaway one cannot hold the shared endpoint.
     # The thinking budget keeps part of that bound for the answer.
     extra_body:
       max_tokens: {{ agent_stack_llm_max_output_tokens }}
@@ -40,6 +42,9 @@ providers:
 # Start compression within the observed working prompt range.
 compression:
   threshold_tokens: {{ agent_stack_compression_threshold_tokens }}
+  # These cut a summary even while tokens are still arriving.
+  context_total_ceiling_seconds: {{ agent_stack_compression_total_ceiling_seconds }}
+  hygiene_total_ceiling_seconds: {{ agent_stack_compression_total_ceiling_seconds }}
 
 fallback_providers: []
 
@@ -60,6 +65,8 @@ display:
   in_app_tours: false
 
 agent:
+  # Unset, Hermes sends medium to a custom endpoint.
+  reasoning_effort: {{ agent_stack_llm_reasoning_effort }}
   # Send attached images directly to the main model; keep the local auxiliary for tool use.
   image_input_mode: native
   # Unused content-upload tools must not be exposed to the model.
@@ -75,8 +82,9 @@ agent:
   # 2026-11-25 user decision: v0.23.4 lowered the default from 3600 to 90 seconds.
   # 600 leaves time to answer from Discord without holding the chat for an hour.
   clarify_timeout: 600
-  # Per-run wall-clock budget.
-  run_budget_seconds: 1800
+  # Not a hard stop: at 80% Hermes tells the model once to wrap up.
+  run_budget_seconds: {{ agent_stack_run_budget_seconds }}
+  # Silence, not total time: streamed thinking counts as activity.
   gateway_timeout: 1800
   api_max_retries: 2
   auto_recovery_cycles: 1
@@ -274,6 +282,12 @@ auxiliary:
     provider: custom:glm
     model: {{ agent_stack_llm_model }}
     base_url: {{ agent_stack_llm_base_url }}
+    # This call is not streamed, so the timeout covers the whole answer; the
+    # limits are small enough to finish within it.
+    timeout: {{ agent_stack_vision_timeout_seconds }}
+    extra_body:
+      max_tokens: {{ agent_stack_vision_max_output_tokens }}
+      thinking_budget: {{ agent_stack_vision_thinking_budget }}
   approval:
     # Thinking off: DeepSeek judged 16 sample commands the same way with it on
     # or off (no dangerous one approved, 2026-12-23), in 0.3-0.7s, not 1-2s.

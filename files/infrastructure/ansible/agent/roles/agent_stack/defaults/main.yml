@@ -74,12 +74,29 @@ agent_stack_hindsight_reasoning_effort: low
 # Report the server's actual window; bound per-turn work separately with the
 # compression threshold.
 agent_stack_llm_context_length: 1048576
-agent_stack_llm_max_output_tokens: 16384
-# Thinking counts against that cap. Without a budget DeepSeek spent all 16384
-# tokens thinking on one coding request and answered nothing; with 8192 the same
-# request finished at 13744 (2026-12-23). `thinking_budget` is a request field of
-# the DGX server (tensorfold). Every Hermes call to the endpoint inherits it.
-agent_stack_llm_thinking_budget: 8192
+# 2026-12-23 user decision: leave conversations plenty of room to think. Local
+# inference costs nothing per token and longer waits are acceptable. On four
+# graded problems high thought for 6k-26k tokens and max for 6k-58k (up to 16
+# minutes). Neither beat medium with a budget of 8192, which got all four right,
+# so high is a middle choice, not a measured gain (hermes-agent.md has the table).
+agent_stack_llm_reasoning_effort: high
+# Finite, so a runaway response cannot hold the shared endpoint: 131072 tokens
+# take about 27 minutes at 80 tokens/s and 36 at the 61 seen on long responses,
+# longer while other requests run.
+agent_stack_llm_max_output_tokens: 131072
+# Thinking counts against that cap; the budget reserves the last quarter for the
+# answer. The former 8192 cut the thinking short on 3 of 4 problems.
+# `thinking_budget` is a request field of the DGX server (tensorfold). Every
+# Hermes call to the endpoint inherits both limits unless it sets its own.
+agent_stack_llm_thinking_budget: 98304
+# Hermes asks the model to wrap up at 80% of this (96 minutes), so one response
+# at the full cap still leaves time to go on working.
+agent_stack_run_budget_seconds: 7200
+# Describing an image does not need the conversation's limits. The call is not
+# streamed, so all of it (about 205s at 80 tokens/s) must fit in the timeout.
+agent_stack_vision_max_output_tokens: 16384
+agent_stack_vision_thinking_budget: 8192
+agent_stack_vision_timeout_seconds: 300
 # Stay within the working range of roughly 260k-280k prompt tokens observed
 # with GLM; DeepSeek has not been measured at that size.
 agent_stack_compression_threshold_tokens: 262144
@@ -92,9 +109,11 @@ agent_stack_compression_thinking_budget: 16384
 # Chosen with GLM (2026-11-05): high kept nearly all the detail of the server
 # default, thinking off lost some. With DeepSeek, high took 333s and low 252s,
 # and both kept all 12 file names checked (2026-12-23, one run each, without a
-# thinking budget; with it, high took 286s and 22.8k tokens). Use low if
-# summaries hit the 600s compression ceiling.
+# thinking budget; with it, high took 286s and 22.8k tokens).
 agent_stack_compression_reasoning_effort: high
+# Hermes drops a summary at this limit even while tokens arrive (default 600).
+# The full 32768 tokens take about 540s at 61 tokens/s, more under load.
+agent_stack_compression_total_ceiling_seconds: 1200
 
 # Hindsight's structured extraction (retain/consolidate/reflect) uses OpenAI-style
 # strict json_schema. The DGX endpoint accepts it: with DeepSeek, the pinned
