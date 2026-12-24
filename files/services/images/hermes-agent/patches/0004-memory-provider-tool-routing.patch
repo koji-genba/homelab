@@ -1,0 +1,27 @@
+Route the tools a memory provider offers after it has loaded its config.
+Hermes maps provider tools to the provider before initialize(), so hindsight_create_page, which
+page_create_tool turns on during initialize(), was offered to the model but answered "Unknown tool".
+Remove this patch once the pinned upstream image includes the fix (NousResearch/hermes-agent#163045).
+
+diff --git a/agent/memory_manager.py b/agent/memory_manager.py
+index e589af2..702aef0 100644
+--- a/agent/memory_manager.py
++++ b/agent/memory_manager.py
+@@ -962,3 +962,17 @@ class MemoryManager:
+                 self._drop_provider(provider)
+         self._each_provider("initialize failed", lambda p: p.initialize(session_id=session_id, **kwargs),
+                             level=logging.WARNING)
++        # initialize() loads the provider's config, which can add or remove tools: route the ones it
++        # offers now, by get_all_tool_schemas' rules, not the ones it had at add_provider.
++        from toolsets import _HERMES_CORE_TOOLS
++
++        routes: dict[str, MemoryProvider] = {}
++
++        def _route(provider: MemoryProvider) -> None:
++            for raw_schema in provider.get_tool_schemas():
++                schema = normalize_tool_schema(raw_schema)
++                if schema is not None and schema["name"] not in _HERMES_CORE_TOOLS:
++                    routes.setdefault(schema["name"], provider)
++
++        self._each_provider("get_tool_schemas() failed", _route, level=logging.WARNING)
++        self._tool_to_provider = routes

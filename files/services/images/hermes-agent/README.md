@@ -3,11 +3,12 @@
 上流 `v0.23.4` の標準イメージに、固定 commit の Hindsight integration（plugin 2.1.3）と
 その依存（`hindsight-client`・`hindsight-embed` 1.4.1）、remote MEDIA の session key と SSH backend の
 Move to Project を修正する patch、想起した記憶の注記を「ユーザーについての記録」に
-改め、漏れた注記の除去も追随させる patch を追加する。
+改め、漏れた注記の除去も追随させる patch、設定で有効にした記憶 provider の tool
+（`hindsight_create_page`）を呼べるようにする patch を追加する。
 標準イメージに gateway とブラウザ用 Webapp bundle が含まれるため、
 Bot Screen 用の追加パッケージを含む `-desktop` は使わない。
 固定先は `Dockerfile` を正とする。公開タグは上流のリリースタグに派生イメージの
-改版番号を付け、今回は `v0.23.4-3` とする。
+改版番号を付け、今回は `v0.23.4-4` とする。
 Compose の本番 digest 更新は別の変更で行う。
 
 Python 3.14 の sealed venv への依存の追加は、Hermes の PM にビルド時だけ任せる。
@@ -38,7 +39,7 @@ docker build --platform linux/amd64 --target lock \
 ## ローカル検証
 
 ```bash
-image=homelab-hermes-agent:v0.23.4-3-test
+image=homelab-hermes-agent:v0.23.4-4-test
 docker build --platform linux/amd64 --memory 6g --tag "$image" \
   --file files/services/images/hermes-agent/Dockerfile files/services/images/hermes-agent
 docker run --rm --init --platform linux/amd64 --memory 6g --network none --entrypoint hermes "$image" --version
@@ -47,6 +48,7 @@ docker run --rm --init -i --platform linux/amd64 --memory 6g --network none --en
 docker run --rm --init -i --platform linux/amd64 --memory 6g --network none --entrypoint python "$image" - < scripts/tests/hermes-remote-media-fixture.py
 docker run --rm --init -i --platform linux/amd64 --memory 6g --network none --entrypoint python "$image" - < scripts/tests/hermes-workspace-move-fixture.py
 docker run --rm --init -i --platform linux/amd64 --memory 6g --network none --entrypoint python "$image" - < scripts/tests/hermes-memory-context-fixture.py
+docker run --rm --init -i --platform linux/amd64 --memory 6g --network none --entrypoint python "$image" - < scripts/tests/hermes-memory-tool-routing-fixture.py
 docker image inspect --platform linux/amd64 "$image" --format '{{.Id}} {{.Size}}'
 ```
 
@@ -58,6 +60,9 @@ workspace fixture は、gateway に存在しない絶対パスを SSH backend �
 保持して次の turn の cwd 検査を通ることと、local backend で存在確認が残ることを検査する。
 memory-context fixture は、想起結果を包む注記が新しい文言であること、旧文言が残らないこと、
 空入力で空文字を返すこと、`sanitize_context` が新旧の注記（fence なしの漏れを含む）を除去することを検査する。
+memory-tool-routing fixture は、provider の初期化で増えた tool を呼び出せること、消えた tool が残らないこと、
+core の tool 名を奪わないこと、同じ名前は先に登録した provider が持つこと、`page_create_tool` の有無が
+`hindsight_create_page` の振り分けに反映されることを検査する。
 Hindsight API への実接続、ブラウザでの認証・WebSocket・画面操作はこの検査に含まない。
 
 上流と派生イメージの両方で、`hermes webapp --help` は pnpm がない旨の警告を
