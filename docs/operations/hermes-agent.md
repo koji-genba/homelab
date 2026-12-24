@@ -559,7 +559,7 @@ digest転記を**別の変更**で行う。転記後は`make ansible-apply-agent
 派生image `v0.23.4-4`（PR #332）はHindsightプラグイン2.1.3と、その依存（`hindsight-embed`を含む）をHermesのPMで入れる。
 `patches/0004-memory-provider-tool-routing.patch`は、設定で有効にした`hindsight_create_page`が`Unknown tool`になる
 上流の不具合（NousResearch/hermes-agent #163045）を直す。上流で修正された版へ更新したら、このpatchと適用処理を外す。
-Hindsightサーバーは1.4.1-slimに合わせる（**どちらも本番未反映**）。サーバーは起動時にDBを新しい形へ移行するため、
+Hindsightサーバーは1.4.1-slimに合わせる（2026-12-25に本番反映済み）。サーバーは起動時にDBを新しい形へ移行するため、
 更新の前に`homelab-agent-backup`を実行してセット名を控える。旧版へ戻すときはimageだけを戻さず、
 [更新前のセットから復元する](hermes-agent-backup.md#イメージ更新と旧版への切り戻し)。
 資料の取り込み（knowledge bank）は使わないので`HINDSIGHT_API_ENABLE_KB: "false"`で止める。ページはこの設定と関係なく使える。
@@ -943,7 +943,7 @@ Runner の疎通失敗を直接示すものではない。運用者の確認で�
 - 誤回答の自動retainで、人名の誤り・別予定の日付・推測した変更理由がworld/observationへ伝播した。
   新設定は既存記憶を修復しない。週次振り返りでは本人の元発話と照合し、必要なら監査後に新bankで再構築・再受入する。
   `SOUL.md`は`force: false`なので、既存環境では差分を人がレビューして反映する。
-- **ページ**は、1つの問いへの答えをHindsightが記憶からまとめ、更新し続ける文書（2026-12-25のユーザー決定で有効化、**本番未反映**）。
+- **ページ**は、1つの問いへの答えをHindsightが記憶からまとめ、更新し続ける文書（2026-12-25のユーザー決定で有効化し、同日に本番反映）。
   - 作る: Hermesに「〇〇のページを作って」と頼む。Hermesは`hindsight_create_page`に名前と問いを渡す。頼まれたときだけ作る
     よう、toolの説明で指示されている。本文は裏で作られるため、直後は空のことがある。
   - 読む: 「〇〇のページを見せて」と頼む。Hermesは一覧・検索・読み取りのtoolを使う。会話へ自動では入らない。
@@ -976,7 +976,9 @@ Runner の疎通失敗を直接示すものではない。運用者の確認で�
   - 更新の失敗も`failed_operations`に数えられ、健康確認が通知する。原因を直した後、失敗した操作は
     `POST /v1/default/banks/personal/operations/<操作ID>/retry`で再実行するか、
     `DELETE /v1/default/banks/personal/operations/<操作ID>/delete`で記録を消す。
-  - 本文の生成はreflectと同じ処理を使う。reflectはGLMのとき完了しなかったため（上記）、DeepSeekで本文ができるかは反映後に確かめる。
+  - 本文の生成はreflectと同じ処理を使い、数分かかる。2026-12-25の最初のページは、既定の制限時間（1回の呼び出し120秒、更新全体300秒）で
+    失敗した。本文を書く最後の1回が長いため、呼び出しを600秒、更新全体を1200秒、出力の上限を16384トークンにする
+    （**本番未反映**）。推論の並列度は1なので、本文を書く間は会話からの記憶の抽出が後ろにずれる。
 - 「覚えないで」「消して」「何を覚えている？」の専用機能は用意しない。将来必要になった場合は、
   providerをラップせずbankの設定・Skill・cronで実現する方針とする（[ADR-0008](../adr/0008-hermes-agent-hindsight-vms.md)）。
 
@@ -1123,6 +1125,7 @@ secret bundleの復号確認は別枠で`make secrets-decrypt-check-agent`（ide
 | 2026-12-19 JST | 運用者（Claude Code が実行） | 非同期タスクが全件completedであることを確認後、main `1144a2f`から`make ansible-apply-agent`（#289/#290 TEI cpu-1.10.1、reranker `928fa3bf…`） | agent-vm changed=3（Compose定義、`compose.env`、stack再起動でembedding・rerankerのみ再作成）、runner-vm changed=0、failed=0。健康確認all checks passed。続けて同じmainから再度実行し、agent-vm・runner-vm ともchanged=0。メモリと待ち時間は「サービスの資源上限」「ORT rerankerのbuild・一致検査」節を参照 |
 | 2026-11-24 23:54 JST | 運用者 | main `ca209c3`から`make ansible-apply-agent`（#250 dshをomp 19.1.0へ置き換え、思考レベルの既定をhigh） | agent-vm changed=5（`runner-omp`の配布、`runner-dsh`の削除、Hermes/CDP tunnel再作成）、runner-vm changed=10（npm ci、`/usr/local/bin/omp`、`~/.omp/agent/`の設定、`/usr/local/bin/dsh`と`cordis.patch.yml`の削除）、failed=0。`hermes-runner`の`bash -c`・`bash -lc`で`omp/19.1.0`、`defaultThinkingLevel`が`high`、DGXの`glm-5.3-flash`が`low,medium,high,max`を持つことを確認。短い質問への応答は4秒・rc=0で、JSON出力は`stopReason: stop`。Hermesから`runner-omp`で起動できることを運用者が確認。`~/.dsh`の旧セッションは残置。再applyのchanged=0と`agent-job`での再開は未確認 |
 | 2026-12-23 | 運用者 | `make ansible-apply-agent`（[Authelia の OIDC ログイン](#authelia-でのログインoidc)） | agent changed=5、runner changed=0、failed=0。Hermes と cdp-tunnel の再作成は1回。Webapp と Desktop のログインを利用者が確認 |
+| 2026-12-25 01:12〜01:16 JST | 運用者 | 更新前バックアップ`20261224T161219Z`を取得後、main `16a6521`から`make ansible-apply-agent`を2回（#330/#332/#333 Hindsight 1.4.1-slim、派生image `v0.23.4-4`）。weekly-reviewの`SKILL.md`は手で置き換え | 1回目はagent-vm changed=6、2回目は両VMともchanged=0。DB migration 8本がエラー無しで完了し、記憶10191件・文書626件は反映前と同じ。`GET /version`は1.4.1、健康確認all checks passed。Hermesからのページ作成は成功したが、本文の生成は制限時間で失敗した（「記憶の運用」のページの項） |
 
 ## ファイルの受け渡し（issue #194、2026-11-05反映済み）
 
