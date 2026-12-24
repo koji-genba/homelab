@@ -1,47 +1,44 @@
 # Hermes Agent 派生イメージ
 
-上流 `v0.23.4` の標準イメージに、固定 commit の Hindsight integration と
-`hindsight-client==0.10.2`、remote MEDIA の session key と SSH backend の
+上流 `v0.23.4` の標準イメージに、固定 commit の Hindsight integration（plugin 2.1.3）と
+その依存（`hindsight-client`・`hindsight-embed` 1.4.1）、remote MEDIA の session key と SSH backend の
 Move to Project を修正する patch、想起した記憶の注記を「ユーザーについての記録」に
 改め、漏れた注記の除去も追随させる patch を追加する。
 標準イメージに gateway とブラウザ用 Webapp bundle が含まれるため、
 Bot Screen 用の追加パッケージを含む `-desktop` は使わない。
 固定先は `Dockerfile` を正とする。公開タグは上流のリリースタグに派生イメージの
-改版番号を付け、今回は `v0.23.4-2` とする。
+改版番号を付け、今回は `v0.23.4-3` とする。
 Compose の本番 digest 更新は別の変更で行う。
 
-Python 3.14 の sealed venv に、PM が同梱した uv をビルド時だけ使って依存を追加する。
-全既存パッケージの版が追加前後で一致しなければビルドは失敗する。
+Python 3.14 の sealed venv への依存の追加は、Hermes の PM にビルド時だけ任せる。
+`provider-environment.py` が provider を PM の workspace member として扱い、
+hash 付きの `uv.lock` から `uv sync --frozen` で入れ、PM の stamp を記録する。
+provider の `pyproject.toml` は書き換えない。`hindsight-embed` も宣言どおり入るが、
+`local_external` では起動しない。ベースの既存パッケージの版が変わればビルドは失敗する。
+stamp は provider のファイル全体を含むため、記録した後に provider を変更しない。
 最後に上流の `docker.build_agent` で source binding と launcher を再作成する。
-`hindsight-embed` は導入せず、provider は `local_external` 用として扱う。
+運用設定では `plugins.enabled: [memory/hindsight]` も要る。ないと起動時に
+`venv: out of sync with uv.lock` の警告が出る（動作と利用可否の表示には影響しない）。
 実行時の lazy install は上流では既定で許可されるため、運用設定で
 `security.allow_lazy_installs: false` を明示する。
 
 ## 依存ロックの再生成
 
-repo root で実行する。ベース更新時は必ず実際のベース環境から採取し直す。
-ホスト側の Python や uv で生成しない。コンテナへ渡すのはこのディレクトリだけで、
-認証情報や設定 volume は渡さない。
+ベースか provider の revision を変えたら、repo root で実行する。ビルドの中で本物の
+ベース環境を使って解決するため、ホスト側の Python や uv は使わない。
 
 ```bash
-image_dir="$PWD/files/services/images/hermes-agent"
-base_image="$(sed -n 's/^ARG HERMES_IMAGE=//p' "$image_dir/Dockerfile")"
-docker run --rm --init --platform linux/amd64 --memory 6g \
-  --user "$(id -u):$(id -g)" --env UV_CACHE_DIR=/tmp/uv-cache \
-  --mount "type=bind,src=$image_dir,dst=/lock" \
-  --entrypoint /opt/hermes/.venv/bin/python \
-  "$base_image" /lock/regenerate-requirements.py
+docker build --platform linux/amd64 --target lock \
+  --output files/services/images/hermes-agent files/services/images/hermes-agent
 ```
 
-`regenerate-requirements.py` は venv の全パッケージ版（Hermes 本体を除く）を
-`base-constraints.txt` に保存し、その制約の下で Python 3.14 用の
-`requirements.txt` を hash 付きで生成する。共有依存は上流の版を維持する。
-PM の toolchain はベースに同梱されたものを読み取り専用で参照する。
+ベースの `uv.lock` を種にして provider の依存だけを足す。既存パッケージの版が
+動く解決になった場合と、`uv.lock` が宣言と合わない場合は失敗する。
 
 ## ローカル検証
 
 ```bash
-image=homelab-hermes-agent:v0.23.4-2-test
+image=homelab-hermes-agent:v0.23.4-3-test
 docker build --platform linux/amd64 --memory 6g --tag "$image" \
   --file files/services/images/hermes-agent/Dockerfile files/services/images/hermes-agent
 docker run --rm --init --platform linux/amd64 --memory 6g --network none --entrypoint hermes "$image" --version
@@ -54,7 +51,7 @@ docker image inspect --platform linux/amd64 "$image" --format '{{.Id}} {{.Size}}
 ```
 
 PR の validate ジョブもイメージをローカルに load して同じ検査を行う。
-fixture は provider の import と `register()`、Webapp の HTML/JS bundle、
+fixture は provider の import と `register()`、PM の stamp と利用可否の表示、Webapp の HTML/JS bundle、
 patch の引数と呼び出しを検査する。MEDIA fixture はネットワークを使わず、
 session context 消去後の配送、context の優先、配送制限の維持を検査する。
 workspace fixture は、gateway に存在しない絶対パスを SSH backend の session が

@@ -10,24 +10,24 @@
 #   * The standard image ships the gateway, the hermes webapp command, and
 #     the browser bundle at /opt/hermes/apps/desktop/dist-webapp.
 #   * Hermes lives at /opt/hermes and uses Python 3.14.9 in a PM-managed sealed
-#     venv at /opt/hermes/.venv. PM exposes its pinned uv through uv_launcher.
+#     venv at /opt/hermes/.venv. PM runs its own pinned uv.
 #   * Bundled memory providers are discovered under /opt/hermes/plugins/memory/
 #     (outside HERMES_HOME=/opt/data, so they survive the data volume mount).
 #   * docker.build_agent reassembles source bindings and launchers after the
 #     dependency install. See README.md for lock regeneration and validation.
 #
 # Derived image dependency policy:
-#   * The provider's dependencies are installed for local_external mode only;
-#     the heavyweight hindsight-embed runtime is intentionally not included.
-#   * requirements.txt is a hash-pinned lock compiled against base-constraints.txt
-#     from the base venv. The build fails if any existing package version changes.
+#   * PM installs exactly what the provider's own pyproject.toml declares (including
+#     hindsight-embed, which local_external never starts), from the hash-pinned uv.lock.
+#   * uv.lock is PM's workspace lock seeded with core's, so shared packages keep the base
+#     versions. The build fails if any package of the base image changes version.
+#   * provider-environment.py records PM's stamp, so Hermes reports the provider as installed.
 
 ARG HERMES_IMAGE=docker.io/nousresearch/hermes-agent:v0.23.4@sha256:ef0650d523ee1b5ab32c779acabc446d9936869a9932591553688a62bcf0c42f
 
-# Hindsight integration revision (vectorize-io/hindsight). This is the release
-# pinned by the Hermes plugin catalog entry used for this stack; bump together
-# with the memory-db image when the API contract changes.
-ARG HINDSIGHT_INTEGRATION_REVISION=d952b6e655fccab4581ee0722b51c5f103873d12
+# Hindsight integration revision (vectorize-io/hindsight): tag integrations/hermes/v2.1.3.
+# Regenerate uv.lock with every bump, and check the provider's changelog for new defaults.
+ARG HINDSIGHT_INTEGRATION_REVISION=605f5a9b51ca84a01efe8785b1323ee8170b7ba4
 
 FROM ${HERMES_IMAGE} AS integration
 
@@ -41,7 +41,7 @@ RUN set -eux; \
     test "$(git -C /src rev-parse HEAD)" = "${HINDSIGHT_INTEGRATION_REVISION}"; \
     rm -rf /src/.git
 
-FROM ${HERMES_IMAGE}
+FROM ${HERMES_IMAGE} AS provider
 
 ARG HINDSIGHT_INTEGRATION_REVISION
 
@@ -69,15 +69,24 @@ RUN set -eux; \
     /opt/hermes/.venv/bin/python -m compileall -q -f \
         gateway/media_fetch.py gateway/platforms/base.py gateway/session_mutation_policy.py gateway/session_policy.py agent/memory_context.py session_rules/turns.py
 
-# Use PM's bundled uv only at build time to add hash-verified dependencies.
-# install-dependencies.py fails if any existing package version changes.
-# Reassemble source bindings and launchers with the upstream assembler afterward.
 COPY --from=integration /src/hindsight-integrations/hermes/ /opt/hermes/plugins/memory/hindsight/
-COPY requirements.txt install-dependencies.py /tmp/hindsight-build/
+RUN rm -rf /opt/hermes/plugins/memory/hindsight/tests
 
+# Regenerate the committed lock: docker build --target lock --output . (see README.md).
+FROM provider AS resolve
+COPY provider-environment.py /tmp/hindsight-build/
+RUN /opt/hermes/.venv/bin/python /tmp/hindsight-build/provider-environment.py lock /tmp/uv.lock
+
+FROM scratch AS lock
+COPY --from=resolve /tmp/uv.lock /uv.lock
+
+# PM installs the provider's declared dependencies from the committed lock and records the
+# matching stamp; the assembler then rebinds the source and launchers. Files and stamp are one
+# layer: a later change to the provider tree would make the stamp stale.
+FROM provider
+COPY provider-environment.py uv.lock /tmp/hindsight-build/
 RUN set -eux; \
-    rm -rf /opt/hermes/plugins/memory/hindsight/tests; \
-    /opt/hermes/.venv/bin/python /tmp/hindsight-build/install-dependencies.py; \
+    /opt/hermes/.venv/bin/python /tmp/hindsight-build/provider-environment.py install /tmp/hindsight-build/uv.lock; \
     /opt/hermes/.venv/bin/python -m docker.build_agent; \
     /opt/hermes/.venv/bin/python -m compileall -q /opt/hermes/plugins/memory/hindsight; \
-    rm -rf /tmp/hindsight-build
+    rm -rf /tmp/hindsight-build /opt/hermes/.venv/.lock
