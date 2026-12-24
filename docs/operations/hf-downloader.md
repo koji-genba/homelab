@@ -24,8 +24,9 @@ NFS ai: /srv/homelab/nfs/ai -> /data/ai (ro、marker確認)
 Host portは公開しない。実行UID/GIDは`10002:10002`、capabilityなし、rootfsはread-only。
 volumeはimageから`10002:10002 0700`を引き継ぐ。DAG・設定・helperはcheckoutからread-only bindする。
 共通DAG設定もcheckoutの`base.yaml`を`/etc/dagu/base.yaml`へread-only bindする。
-Daguは`2.22.4`、huggingface_hubは`2.4.0`（hf-xet `1.8.0`）。image tagは`2.22.4-hf2.4.0`。
-2026-11-01にCIで公開し、認証なしでのmanifest取得とdigest指定pullを確認してから、Composeのdigestを固定した。
+Daguは`2.22.4`、huggingface_hubは`2.8.0`（hf-xet `1.8.2`）。image tagは`2.22.4-hf2.8.0`。
+2026-12-24にCIで公開し、認証なしでのmanifest取得とdigest指定pullを確認してから、Composeのdigestを固定した。
+この版の本番での動作は未確認。確認済みの範囲は後述の2026-12-24のローカル検証を参照する。
 Dagu coordinator、terminal、git sync、Cloud report / remote accessは無効。
 `permissions.write_dags: false`でUIからDAGを変更できない。healthは`/api/v1/health`。
 `public_url: https://hf-downloader.kojigenba-srv.com`でCaddy越しの公開originを指定する。
@@ -80,6 +81,8 @@ include / excludeを適用したもの。対象外の既存fileは含まない�
 `files`は完了件数、`now`は前回表示からの速度、`avg`は今回の開始からの平均で、開始時の既存分を除く。
 `ETA`は残量÷直近速度（速度0・不明なら`--`）、`current`は分かる範囲の取得中file名。
 並列取得ではそのうち1件だけを表示する。再投入時は完了済みfileを最初から数える。
+更新対象の古いfileは、取得が始まるまでは完了済みと区別できず、新しいサイズを上限に数える。取得中は`.incomplete`だけを数え、
+完了件数から外す。このため取得開始時に量と割合が一度下がり、`avg`はその分だけ低く（0のままのことも）出る。
 一覧取得が失敗してもhfを続行し、警告1行と、合計・割合なしの新規取得量／速度を出す。
 この場合、対象を特定できない既存fileは量にも含めない。進捗処理の失敗も警告だけで取得を続ける。
 保存先サイズからの推定なので、通信量そのものや厳密な残り時間ではない。
@@ -184,6 +187,23 @@ Dockerfile label、workflow tag、本書の版を揃える。
   [Xet差分](https://github.com/huggingface/xet-core/compare/v1.7.0...v1.8.0)の並列permit共有変更は複数requestのupload用で、
   downloaderの`max_workers`やdownload側の既定並列度を変える差分は見当たらなかった。
 
+2026-12-24のhub 2.4.0 → 2.8.0確認（[2.5.0](https://github.com/huggingface/huggingface_hub/releases/tag/v2.5.0)・
+[2.6.0](https://github.com/huggingface/huggingface_hub/releases/tag/v2.6.0)・
+[2.7.0](https://github.com/huggingface/huggingface_hub/releases/tag/v2.7.0)・
+[2.8.0](https://github.com/huggingface/huggingface_hub/releases/tag/v2.8.0)と、両版のインストール済みsourceの比較）。
+#264の2.5.0は2.4.0のtagを上書きして公開されたが、Composeには固定していない:
+
+- `hf download`の実装（`cli/download.py`）と`list_repo_tree`は同一。`utils.filter_repo_objects`、使用中の`HF_*`環境変数、
+  `.incomplete`の命名も変更なし。破壊的変更はInference、`hf jobs run`、sandbox、`hf papers` / `card`等で、この用途では使わない。
+- 更新対象の古いfileを先に消さず、取得完了後に置き換えるようになった（2.5.0、
+  [#5353](https://github.com/huggingface/huggingface_hub/pull/5353)）。必要な空き容量と停止時の挙動は「制約・トラブルシュート」を参照。
+  旧helperは新旧両方を数えて取得中も100%と表示したため、取得中は`.incomplete`だけを数えるよう直した。
+- Xet token取得に10秒のtimeoutと期限前の更新が入った（2.8.0、[#5606](https://github.com/huggingface/huggingface_hub/pull/5606)。
+  上流の説明では匿名の約510 GBの取得が約38 GBで止まる問題の修正）。Xet以外の取得は読み込み中の切断からも再開する（[#5588](https://github.com/huggingface/huggingface_hub/pull/5588)）。
+- `HF_HUB_DISABLE_TELEMETRY`がhf-xetの転送レポートにも効くようになった（2.6.0、[#5496](https://github.com/huggingface/huggingface_hub/pull/5496)）。
+- lock再生成でhf-xetは1.8.0 → 1.8.2（[chunk cacheのhangと長時間sessionのメモリ増加を修正](https://github.com/huggingface/xet-core/releases/tag/v1.8.2)）、
+  filelockは4.2.6 → 4.7.0、httpx2 / httpcore2は2.16.0 → 2.18.2。anyio・click・idna・packaging・PyYAML・tqdmも更新し、package構成は同じ。
+
 Dagu更新ではconfig/DAG schema、UIのStart / Enqueue / Retry client、serverの全API versionとrouteを確認し、
 Caddyの許可ルールを見直す。ローカルで認証・権限・3件queue・直接起動時のflock・停止・Retry・
 実ダウンロードを再確認する。公開後にComposeのdigestを更新し、静かな時間帯にreconcileする。
@@ -276,6 +296,32 @@ tokenありの一覧取得で合計465.0 GB・35 filesが出ること、NFS上�
 subdirectory内のfile名（`BF16/...`）が`current`に出ること、stderrが0行（hfの案内・進捗警告なし）であることを確認した。
 過去の本番受け入れ記録・初回公開tagは履歴として旧版表記を保持する。
 
+## hub 2.8.0のローカル検証（2026-12-24）
+
+Dagu 2.22.4 / hub 2.8.0 / hf-xet 1.8.2をローカルでbuildし、2GB上限・read-only・capabilityなし・匿名token・
+ext4の偽ai・表示間隔2〜3秒で試した。`*.hf.co`は通常のDNSで解決できた。
+**本番、NFS、tokenあり、数百GB規模、Caddy / Authelia経由の操作は未確認。**
+
+- 単体試験32件が成功。更新時の進捗の新しい試験は、修正前のhelperでは失敗する。
+- helperの直接実行で、`hf-internal-testing/tiny-random-bert`の全10 filesとdataset `lhoestq/demo1`の`*.csv` 2 files（2並列）を取得。
+  存在しないrepoは終了コード1で保存先・namespaceを残さず、匿名のmeta-llama/Llama-3.2-1B（`include=*.safetensors`）は
+  approvalエラー後に管理fileと保存先を清掃、`../../etc`は`Download refused`。
+- Qwen/Qwen2.5-0.5B-Instructの新規取得をSIGTERMで停止し、再実行で完了。既存6 filesのmtimeは不変、
+  model.safetensorsのSHA256はHubの値と一致した。
+- 更新時の挙動を両版で比較し、取得中と停止後に古いfileが残るのは2.8.0だけと確認した（2.4.0では消える）。
+- 現行の`config.yaml`（`auth.mode: none`）でDaguを起動し、healthと一覧APIが200。container内からEnqueue APIで投入し、
+  1.2 GBの古いmodel.safetensorsを988,097,824 bytesの新fileへ更新した。途中のstop-allでは古いfileが残り`.incomplete`は0件、
+  再Enqueueで完了し、SHA256はHubの値と一致した。
+
+実ログ（再Enqueue後の更新、抜粋）:
+
+```text
+Progress: 1.0 / 1.0 GB (100.0%)  files 10/10  now 0 MB/s  avg 0 MB/s  ETA --
+Progress: 0.0 / 1.0 GB (1.2%)  files 9/10  now 0 MB/s  avg 0 MB/s  ETA --  current model.safetensors
+Progress: 0.5 / 1.0 GB (54.8%)  files 9/10  now 67 MB/s  avg 0 MB/s  ETA 1m  current model.safetensors
+Progress: 1.0 / 1.0 GB (100.0%)  files 10/10  now 90 MB/s  avg 0 MB/s  ETA 0m
+```
+
 ## 制約・トラブルシュート
 
 - 失敗・停止時は新規保存先だけを清掃し、HF cache外にファイル等が無ければ管理ファイルも削除する。本体があれば空ディレクトリだけを削除し、既存保存先・既存namespaceは保持する。cache内のsymlink・特殊ファイルは清掃全体を見送り、清掃失敗は警告のみ。
@@ -288,7 +334,8 @@ subdirectory内のfile名（`BF16/...`）が`current`に出ること、stderrが
   通常の停止後はhelperが一時fileを清掃する。containerのSIGKILLやhost障害などで清掃が走らなかった場合も、
   次に同じ保存先を取得するときに、lock取得後・hf起動前に古い`.incomplete`を削除する。
   `Incomplete cleanup warning`が出る場合は、その保存先の権限・mountを確認する。
-  branchの参照先が変われば更新対象fileは取得される。
+  branchの参照先が変われば更新対象fileは取得される。hub 2.5.0以降は取得が終わるまで古いfileを残すため、
+  途中で停止しても古いfileは消えない。代わりに、取得中のfileは新旧両方の空き容量が要る。
 - lock取得後・hf起動直前に、保存先配下全体（`.cache/huggingface/`を含む）のsymlinkと特殊fileを拒否する。
   終了後にも検査し、発見時は警告する。実行中に共有側から差し込まれる競合までは防げないため、
   ai共有に書ける機器を信頼する前提とする。

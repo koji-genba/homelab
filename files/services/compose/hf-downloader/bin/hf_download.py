@@ -346,7 +346,7 @@ def scan_progress(target):
 
 
 def incomplete_key(name):
-    # huggingface_hub 2.4.0 LocalDownloadFilePaths.incomplete_path:
+    # huggingface_hub 2.8.0 LocalDownloadFilePaths.incomplete_path:
     # <parent>/<urlsafe_b64(sha1(<basename>.metadata))>.<etag>.<uuid8>.incomplete
     path = Path(name)
     digest = base64.urlsafe_b64encode(hashlib.sha1((path.name + '.metadata').encode()).digest()).decode()
@@ -381,8 +381,12 @@ def progress_amount(files, targets, params, baseline):
                 # The lock and startup cleanup make these this run's bytes,
                 # even if upstream changes its internal filename format.
                 unmatched_bytes += size
-    done = sum(name in payload for name in targets)
-    amount = sum(payload.get(name, 0) + partials.get(name, 0) for name in targets) + unmatched_bytes
+    # Since huggingface_hub 2.5.0 an outdated file stays in place until its
+    # replacement is complete, so a file in transfer counts by its partial only.
+    # An outdated file may also be larger than the new one; never count the excess.
+    done = sum(name in payload and name not in partials for name in targets)
+    amount = sum(partials[name] if name in partials else min(payload.get(name, 0), size)
+                 for name, size in targets.items()) + unmatched_bytes
     current = next(iter(partials), None)
     return amount, done, current
 
