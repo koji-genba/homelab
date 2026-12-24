@@ -358,6 +358,13 @@ kanban:
   dispatch_in_gateway: false
   auto_decompose: false
 
+# The image installs the bundled Hindsight provider's dependencies and records them in
+# PM's stamp. Naming it here makes PM's startup check expect the same set; without it
+# every start warns "venv: out of sync with uv.lock".
+plugins:
+  enabled:
+    - memory/hindsight
+
 curator:
   enabled: true
   consolidate: false

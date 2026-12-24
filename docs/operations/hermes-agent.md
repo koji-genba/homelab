@@ -48,7 +48,8 @@ Runner VM 192.168.10.105 (VMID 105, VLAN 10, tailnet外)
 
 Discordへの応答・添付、MCPの`searxng_web_search`（SearXNG経由のWeb検索。検索語は公開エンジンへ渡る）と`web_url_read`（ページ本文の取得）、
 Runnerの閲覧・コマンド、監視通知・任意のdead-man通知は意図した外部通信として残す。
-モデルカタログ等の定期取得、tirith、必要な依存のlazy install（TTS以外）も維持する。
+モデルカタログ等の定期取得とtirithも維持する。依存のlazy installは`security.allow_lazy_installs: false`で止める
+（必要な依存はimageのビルド時に入れる）。
 TTS・STT・画像生成は使わない。組み込みの`web`ツールセット（`web_search`・`web_extract`）は`agent.disabled_toolsets`で外し、検索も本文取得もMCP searxngに揃える。`web.*`は外部SaaSへ切り替わらないよう、検索専用の`searxng`を指定したまま残す。
 TTSはツール非公開に加え、command型providerを`/bin/false`へ向けて保存済みvoice modeでも送信を防ぐ。
 `voice.auto_tts: false`も明示する。command型providerはEdgeの利用可否チェックを通らないため、Edgeのlazy installも起きない。
@@ -483,6 +484,18 @@ applyが途中で失敗しても、次のapplyが動いているコンテナのl
 待機上限は`agent_stack_compose_wait_timeout`（既定600秒）。bind先の永続データ・SSH鍵は保持する。
 再作成は実行中の会話に影響するため、設定変更のapplyは保守時に行う。
 この仕組みを入れる最初のapplyでは、labelが付くためHermesとcdp-tunnelを1回再作成する。
+Hindsightプラグインの設定（`hindsight-config.json.j2`）は、上流の既定に任せると挙動が変わる項目を明示する。
+
+- `sessions_api: false`: 1ターンごとに保存する。サーバー側も`HINDSIGHT_API_ENABLE_SESSIONS: "false"`で止める。trueにすると
+  保存が会話の区切りか約10分後まで遅れ、送信が2回タイムアウトしたターンは失われる（上流 #7832）。
+  falseで送れなかったターンは`/srv/agent/hermes/hindsight/unsent-retains/`に残る（会話の本文を含む）。
+- `retain_tool_outputs: false`、`thoughts: false`: tool出力とターン途中の内容をHindsightへ送らない。
+- `recall_cron: true`: cronの実行でも記憶を自動で想起する。
+- `page_tools: true`、`page_create_tool: true`: ページを使う（「記憶の運用」を参照）。
+
+`config.yaml`の`plugins.enabled`に`memory/hindsight`が無いと、動作は変わらないが、起動のたびに
+`venv: out of sync with uv.lock`の警告が出る。`pnpm: not installed or outdated`の警告は別件で、以前から出ている。
+
 Hindsight本体は設定ファイルをbind mountせず、環境変数の変更は通常の`up`で反映する。embeddingのbind mountは
 revision固定のモデルcacheで、モデル変更はComposeの引数へ反映される。rerankerのモデルはimage同梱である。
 `SOUL.md`以降に蓄積するデータ（`USER.md`/`MEMORY.md`、sessions、ユーザーが追加したskills/cron）は
@@ -542,6 +555,14 @@ DGXでの比較実験でこの組み合わせが良好だった。本番image di
 job summaryへ出力する。上流baseや同梱するHindsight統合revisionを更新するときは、Dockerfile更新 → workflow実行 →
 digest転記を**別の変更**で行う。転記後は`make ansible-apply-agent`で反映する。digestを変えない限り
 同じimageが使われる。
+
+派生image `v0.23.4-4`（PR #332）はHindsightプラグイン2.1.3と、その依存（`hindsight-embed`を含む）をHermesのPMで入れる。
+`patches/0004-memory-provider-tool-routing.patch`は、設定で有効にした`hindsight_create_page`が`Unknown tool`になる
+上流の不具合（NousResearch/hermes-agent #163045）を直す。上流で修正された版へ更新したら、このpatchと適用処理を外す。
+Hindsightサーバーは1.4.1-slimに合わせる（**どちらも本番未反映**）。サーバーは起動時にDBを新しい形へ移行するため、
+更新の前に`homelab-agent-backup`を実行してセット名を控える。旧版へ戻すときはimageだけを戻さず、
+[更新前のセットから復元する](hermes-agent-backup.md#イメージ更新と旧版への切り戻し)。
+資料の取り込み（knowledge bank）は使わないので`HINDSIGHT_API_ENABLE_KB: "false"`で止める。ページはこの設定と関係なく使える。
 
 ### secret更新
 
@@ -884,8 +905,9 @@ Runner の疎通失敗を直接示すものではない。運用者の確認で�
 - 週次振り返りはHermes cron（`agent_stack_weekly_review_schedule`、既定で毎週月曜9時）からSkill
   `weekly-review`を実行し、結果を通知チャンネルへ配信する。前日までの7日間（Asia/Tokyo）について
   `hindsight_recall`を4観点で各1回、必要なら根拠確認を追加1回行い、Hermes自身が統合する。
-  queryには具体的な開始日・終了日を書くが、厳密な期間フィルタではない。Hindsight 1.1.0の
-  日付解析では範囲の片方だけを検出する場合もあるため、返った記憶の日付を本文で照合する。
+  queryには `from 開始日 to 終了日` の形で具体的な開始日・終了日を書くが、厳密な期間フィルタではない。日付解析は
+  Hindsight 1.4.1の既定（`text2date`）を使う。この形は試験した240件すべてで両端を読めた。以前の
+  「対象期間: 開始日 〜 終了日」では片方だけになるか読めないことがある。期間外の記憶も返るため、返った記憶の日付を本文で照合する。
   既定の取得量は1回4096 tokensで、全記憶やmental modelを網羅するものではない。
   変化が無い週は`[SILENT]`のみを出力する。
   2026-11-04の判断でreflectから切り替えた。10/19・10/26・11/02の3週ともreflectは
@@ -921,6 +943,40 @@ Runner の疎通失敗を直接示すものではない。運用者の確認で�
 - 誤回答の自動retainで、人名の誤り・別予定の日付・推測した変更理由がworld/observationへ伝播した。
   新設定は既存記憶を修復しない。週次振り返りでは本人の元発話と照合し、必要なら監査後に新bankで再構築・再受入する。
   `SOUL.md`は`force: false`なので、既存環境では差分を人がレビューして反映する。
+- **ページ**は、1つの問いへの答えをHindsightが記憶からまとめ、更新し続ける文書（2026-12-25のユーザー決定で有効化、**本番未反映**）。
+  - 作る: Hermesに「〇〇のページを作って」と頼む。Hermesは`hindsight_create_page`に名前と問いを渡す。頼まれたときだけ作る
+    よう、toolの説明で指示されている。本文は裏で作られるため、直後は空のことがある。
+  - 読む: 「〇〇のページを見せて」と頼む。Hermesは一覧・検索・読み取りのtoolを使う。会話へ自動では入らない。
+  - 作成には派生image `v0.23.4-4`以降が要る（patch 0004）。それより前のimageでは作成だけが`Unknown tool`で失敗する。
+  - 更新: 新しい記憶の統合後に自動で更新する。共用のDGXを占有しないよう、同じページの自動更新は6時間に1回までとする
+    （`HINDSIGHT_API_MENTAL_MODEL_MIN_REFRESH_INTERVAL_SECONDS`）。待っている更新は最大6時間`pending`の操作として残るが、異常ではない。
+    ページが1つ増えるごとに推論の回数も増える。
+  - 削除: Hermesのtoolには無い。Agent VMで次を実行する。元の記憶は消えないが、ページは元に戻せない。
+    待っている更新を残したままページだけを消すと、その更新が後で失敗し、健康確認が`failed_operations`で通知し続ける。
+    そのため、2つ目のコマンドは残った更新も取り消す。
+
+    ```sh
+    # 一覧。idがページID
+    sudo docker exec agent-hindsight-1 python3 -c 'import urllib.request as u; print(u.urlopen("http://127.0.0.1:8888/v1/default/banks/personal/pages/tree?detail=basic").read().decode())'
+
+    # 削除。<ページID>を置き換える
+    sudo docker exec -i agent-hindsight-1 python3 - '<ページID>' <<'PY'
+    import json, sys, urllib.request
+    def call(method, path):
+        url = "http://127.0.0.1:8888/v1/default/banks/personal" + path
+        return json.load(urllib.request.urlopen(urllib.request.Request(url, method=method)))
+    page = next(n for n in call("GET", "/pages/tree?detail=basic")["roots"] if n["id"] == sys.argv[1])
+    print(page["name"], call("DELETE", "/pages/nodes/" + page["id"]))
+    for op in call("GET", "/operations?status=pending&type=refresh_mental_model&limit=100")["operations"]:
+        if op["mental_model_id"] == page["mental_model_id"]:
+            print(op["id"], call("DELETE", "/operations/" + op["id"]))
+    PY
+    ```
+
+  - 更新の失敗も`failed_operations`に数えられ、健康確認が通知する。原因を直した後、失敗した操作は
+    `POST /v1/default/banks/personal/operations/<操作ID>/retry`で再実行するか、
+    `DELETE /v1/default/banks/personal/operations/<操作ID>/delete`で記録を消す。
+  - 本文の生成はreflectと同じ処理を使う。reflectはGLMのとき完了しなかったため（上記）、DeepSeekで本文ができるかは反映後に確かめる。
 - 「覚えないで」「消して」「何を覚えている？」の専用機能は用意しない。将来必要になった場合は、
   providerをラップせずbankの設定・Skill・cronで実現する方針とする（[ADR-0008](../adr/0008-hermes-agent-hindsight-vms.md)）。
 

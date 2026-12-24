@@ -1,3 +1,10 @@
+{# The keys from sessions_api on are explicit because upstream defaults differ or may move:
+   sessions_api: off, so every turn is retained at once and an unsent one is kept on disk.
+   retain_tool_outputs, thoughts: off, so tool output and mid-turn text never leave Hermes.
+   page_tools, page_create_tool: on by user decision (2026-12-25); pages are LLM summaries of the
+     bank, and Compose limits how often they refresh.
+   recall_cron: on, so scheduled runs keep getting recalled memory as before.
+   mirror_builtin_memory: on, so MEMORY.md/USER.md entries keep being copied to the bank. #}
 {
   "mode": "local_external",
   "api_url": "http://hindsight:8888",
@@ -20,5 +27,12 @@
   "retain_source": "hermes",
   "observation_scopes": "shared",
   "recall_indicator": false,
-  "retain_indicator": false
+  "retain_indicator": false,
+  "sessions_api": false,
+  "retain_tool_outputs": false,
+  "thoughts": false,
+  "page_tools": true,
+  "page_create_tool": true,
+  "recall_cron": true,
+  "mirror_builtin_memory": true
 }

@@ -205,9 +205,10 @@ services:
       start_period: 60s
 
   hindsight:
-    # ghcr.io/vectorize-io/hindsight slim (v1.1.0): external embeddings and
-    # reranking, no baked-in models. Pinned by tag and index digest below.
-    image: ghcr.io/vectorize-io/hindsight:1.2.3-slim@sha256:411820087fd3a34fa71ecbc9ca049d1f38cec0426148c801b886c07d580703d5
+    # Slim variant: external embeddings and reranking, no baked-in models.
+    # Pinned by tag and index digest. Every start migrates the database forward:
+    # take a backup before moving this pin, and roll back by restoring it.
+    image: ghcr.io/vectorize-io/hindsight:1.4.1-slim@sha256:3a5bb2e759240270e4ee789cdefe452d0207a13be58cc14eaf93dbed3a58e679
     restart: unless-stopped
     # API server only: PostgreSQL and the models are external, so 1 GiB is ample.
     mem_limit: 1g
@@ -223,8 +224,20 @@ services:
       HINDSIGHT_API_DATABASE_URL: "postgresql://hindsight_user:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@memory-db:5432/hindsight_db"
       HINDSIGHT_API_VECTOR_EXTENSION: pgvector
       HINDSIGHT_API_TEXT_SEARCH_EXTENSION: pgroonga
-      # Multilingual bank: keep the query analyzer broad for Japanese/English.
-      HINDSIGHT_API_QUERY_ANALYZER_LANGUAGES: "en,ja"
+      # Leave HINDSIGHT_API_QUERY_ANALYZER at its default, text2date: it reads
+      # Japanese dates and ranges that dateparser missed. The old
+      # *_QUERY_ANALYZER_LANGUAGES applies to dateparser only.
+      # --- Optional features, on by default upstream. ---
+      # No document knowledge base here. Pages do not depend on this switch.
+      HINDSIGHT_API_ENABLE_KB: "false"
+      # The plugin retains every turn itself (sessions_api: false in
+      # hindsight-config.json.j2). Sessions would save turns up to 10 minutes
+      # late and keep a second copy of each conversation in the database.
+      HINDSIGHT_API_ENABLE_SESSIONS: "false"
+      # A page is rewritten by the LLM after consolidation. Allow one automatic
+      # refresh per page every 6 hours so pages cannot occupy the shared DGX;
+      # an earlier one waits as a pending operation. Explicit refreshes ignore it.
+      HINDSIGHT_API_MENTAL_MODEL_MIN_REFRESH_INTERVAL_SECONDS: "21600"
       # --- Embeddings / reranking: the TEI sidecars above. ---
       # One API process with its embedded async worker: the provider shares two
       # HTTP slots across query/retain callers on the serving loop (32 texts each).
@@ -322,9 +335,9 @@ services:
 
   hermes:
     # Built by .github/workflows/hermes-agent-image.yml (nousresearch/hermes-agent
-    # v0.23.4 release base + the Hindsight Hermes integration pinned at d952b6e).
-    # Pinned to the published v0.23.4-2 image digest (PR #286, 2026-12-17).
-    image: ghcr.io/koji-genba/homelab-hermes-agent@sha256:2afa2516f8a14da3931c2455f77998f4955d759a906faf6dc5a886bfe89824e8
+    # v0.23.4 release base + the Hindsight Hermes integration 2.1.3 at 605f5a9).
+    # Pinned to the published v0.23.4-4 image digest (PR #332).
+    image: ghcr.io/koji-genba/homelab-hermes-agent@sha256:cc677aac89fc28c3be974327a8285229431558affb8584c32928f5def22d57c7
     # The pinned upstream image has no CMD: without this it starts an
     # interactive CLI, hits EOF under Compose and restarts continuously.
     # Keep the s6 entrypoint and explicitly select its gateway service.
@@ -419,7 +432,7 @@ services:
     # Reuses the self-built Hermes image: it already ships the OpenSSH client and
     # is digest-pinned, so no separate (and unpinnable-by-digest-content) apk
     # install is needed.
-    image: ghcr.io/koji-genba/homelab-hermes-agent@sha256:2afa2516f8a14da3931c2455f77998f4955d759a906faf6dc5a886bfe89824e8
+    image: ghcr.io/koji-genba/homelab-hermes-agent@sha256:cc677aac89fc28c3be974327a8285229431558affb8584c32928f5def22d57c7
     restart: unless-stopped
     # Tiny: one ssh process holding a port forward.
     mem_limit: 128m
