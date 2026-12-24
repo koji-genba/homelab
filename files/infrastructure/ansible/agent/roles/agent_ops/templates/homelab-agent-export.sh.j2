@@ -242,7 +242,7 @@ PY
         printf 'host=%s\n' "$(hostname)"
         printf 'bank_id=%s\n' "$BANK_ID"
         printf 'hermes_version=%s\n' "$(compose exec -T --user {{ agent_ops_uid }}:{{ agent_ops_gid }} hermes python3 -c 'import hermes_cli; print(hermes_cli.__version__)' 2>/dev/null || echo unknown)"
-        printf 'hindsight_version=%s\n' "$(compose exec -T hindsight python3 -c 'import importlib.metadata as m; print(m.version("hindsight-api"))' 2>/dev/null || echo unknown)"
+        printf 'hindsight_version=%s\n' "$(compose exec -T hindsight python3 -c 'import importlib.metadata as m; print(m.version("hindsight-api-slim"))' 2>/dev/null || echo unknown)"
         printf 'sessions=%s\n' "$(wc -l <"$dest/sessions.jsonl")"
         printf 'memories=%s\n' "$(wc -l <"$dest/memories.jsonl")"
         printf 'documents=%s\n' "$(wc -l <"$dest/documents.jsonl")"

@@ -116,7 +116,8 @@ Gitの現行設定との差分を確認して反映する。Runner作業は同�
 ### イメージ更新と旧版への切り戻し
 
 Hindsightのイメージを更新して反映するときは、反映前に稼働中の旧版で`homelab-agent-backup`を実行し、
-更新前のバックアップセットを識別して保持する。Hindsightは起動時にDB migrationを自動で実行し、
+更新前のバックアップセットを識別して保持する。セットの`METADATA.txt`の`hindsight_version`で版を確かめられる
+（2026-12-25の修正をapplyする前に取ったセットは`unknown`になるので、`image=`の行かセット名で見分ける）。Hindsightは起動時にDB migrationを自動で実行し、
 逆migrationでは元に戻せない変更もある（例: 1.1.0はダミーの日付をNULLに補正する）。旧版へ戻す場合は、
 旧版のCompose定義を起動させずに配置してから、更新前のセットをrestoreする。restore helperは配置済みの
 Compose定義で再起動し、Composeや設定は復元しないため、イメージを戻す操作とDBの復元の順序に注意する。

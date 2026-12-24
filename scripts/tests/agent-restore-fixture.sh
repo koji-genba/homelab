@@ -90,6 +90,8 @@ assert "/documents" in export
 assert "docker cp" not in export
 assert "exec -T hindsight cat" in export
 assert "hindsight-bank.zip.tmp" in export
+# The slim image ships only the hindsight-api-slim distribution.
+assert 'm.version("hindsight-api-slim")' in export
 
 # Rebuild posts Hermes sessions into Hindsight, resumable and idempotent.
 assert "--dry-run" in rebuild

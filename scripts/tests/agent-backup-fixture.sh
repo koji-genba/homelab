@@ -56,6 +56,8 @@ assert ".incomplete-$ts" in backup
 assert 'mv "$staging" "$final"' in backup
 # Completeness metadata.
 assert "SHA256SUMS" in backup
+# The slim image ships only the hindsight-api-slim distribution.
+assert 'm.version("hindsight-api-slim")' in backup
 assert "MANIFEST.txt" in backup
 assert "pg_dump -Fc" in backup
 assert "hermes backup -o" in backup
