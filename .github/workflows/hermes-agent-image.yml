@@ -33,13 +33,13 @@ jobs:
         run: |
           set -eu
           docker buildx build --platform linux/amd64 --load \
-            --tag homelab-hermes-agent:v0.23.4-2-test \
+            --tag homelab-hermes-agent:v0.23.4-3-test \
             --file files/services/images/hermes-agent/Dockerfile \
             files/services/images/hermes-agent
       - name: Validate Hermes image offline
         run: |
           set -eu
-          image=homelab-hermes-agent:v0.23.4-2-test
+          image=homelab-hermes-agent:v0.23.4-3-test
           docker run --rm --init --platform linux/amd64 --memory 6g --network none --entrypoint hermes "$image" --version
           docker run --rm --init --platform linux/amd64 --memory 6g --network none --entrypoint hermes "$image" webapp --help
           docker run --rm --init -i --platform linux/amd64 --memory 6g --network none --entrypoint python "$image" - < scripts/tests/hermes-image-fixture.py
@@ -61,10 +61,10 @@ jobs:
           set -eu
           printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker buildx build --platform linux/amd64 --push \
-            --tag ghcr.io/koji-genba/homelab-hermes-agent:v0.23.4-2 \
+            --tag ghcr.io/koji-genba/homelab-hermes-agent:v0.23.4-3 \
             --file files/services/images/hermes-agent/Dockerfile \
             files/services/images/hermes-agent
-          digest="$(docker buildx imagetools inspect ghcr.io/koji-genba/homelab-hermes-agent:v0.23.4-2 | awk '/^Digest:/ {print $2; exit}')"
+          digest="$(docker buildx imagetools inspect ghcr.io/koji-genba/homelab-hermes-agent:v0.23.4-3 | awk '/^Digest:/ {print $2; exit}')"
           printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-fA-F]{64}$'
           {
             echo '## Hermes Agent image'
