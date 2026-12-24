@@ -239,6 +239,8 @@ assert hindsight_env['HINDSIGHT_API_WORKERS'] == '1'
 embed_batch = int(hindsight_env['HINDSIGHT_API_EMBEDDINGS_TEI_BATCH_SIZE'])
 embed_parallel = int(hindsight_env['HINDSIGHT_API_EMBEDDINGS_MAX_CONCURRENT_REQUESTS'])
 assert (embed_batch, embed_parallel) == (32, 2)
+# Longer inputs exceed Hindsight's fixed 30 s TEI timeout on this CPU.
+assert int(hindsight_env['HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS']) <= 2048
 assert int(embedding_argv[embedding_argv.index('--max-concurrent-requests') + 1]) == 128
 assert 128 >= embed_batch * embed_parallel + 32
 assert hindsight_env['HINDSIGHT_API_RERANKER_TEI_MAX_CONCURRENT'] == '1'
