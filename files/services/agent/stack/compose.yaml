@@ -259,9 +259,11 @@ services:
       # space is part of the model card's prefix.
       HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX: "${HINDSIGHT_EMBEDDINGS_QUERY_PREFIX:?set HINDSIGHT_EMBEDDINGS_QUERY_PREFIX}"
       HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX: "${HINDSIGHT_EMBEDDINGS_PASSAGE_PREFIX:?set HINDSIGHT_EMBEDDINGS_PASSAGE_PREFIX}"
-      # Hindsight's o200k input guard; TEI uses the same numeric ceiling with
-      # ruri's tokenizer. See the length/truncation caveat above.
-      HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS: "${HINDSIGHT_EMBEDDINGS_MAX_INPUT_TOKENS:?set HINDSIGHT_EMBEDDINGS_MAX_INPUT_TOKENS}"
+      # Hindsight's o200k input guard, lower than TEI's ruri ceiling above. A page
+      # is embedded whole; at 4096 the CPU took over the 30 s request timeout that
+      # Hindsight hard-codes, and the page was lost. About 2000 tokens take 6.4 s
+      # (2026-12-25). Facts are far shorter (816 characters at most in 10191).
+      HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS: "2048"
       HINDSIGHT_API_RERANKER_PROVIDER: tei
       HINDSIGHT_API_RERANKER_TEI_URL: "http://reranker:8080"
       # Match TEI's max_client_batch_size=32; Hindsight's default 128 gets

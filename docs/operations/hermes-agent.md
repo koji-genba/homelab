@@ -977,8 +977,10 @@ Runner の疎通失敗を直接示すものではない。運用者の確認で�
     `POST /v1/default/banks/personal/operations/<操作ID>/retry`で再実行するか、
     `DELETE /v1/default/banks/personal/operations/<操作ID>/delete`で記録を消す。
   - 本文の生成はreflectと同じ処理を使い、数分かかる。2026-12-25の最初のページは、既定の制限時間（1回の呼び出し120秒、更新全体300秒）で
-    失敗した。本文を書く最後の1回が長いため、呼び出しを600秒、更新全体を1200秒、出力の上限を16384トークンにする
-    （**本番未反映**）。推論の並列度は1なので、本文を書く間は会話からの記憶の抽出が後ろにずれる。
+    失敗した。本文を書く最後の1回が長いため、呼び出しを600秒、更新全体を1200秒、出力の上限を16384トークンにした
+    （同日に本番反映）。推論の並列度は1なので、本文を書く間は会話からの記憶の抽出が後ろにずれる。
+  - 続く再実行では、書けた本文（約1.1万字）の埋め込みがHindsight固定の30秒の制限を超えて失敗した。Hindsight側の埋め込みの上限を
+    2048トークンに下げる（**本番未反映**）。長いページの意味検索は先頭の約2048トークンだけが対象になる。全文検索は本文全体を使う。
 - 「覚えないで」「消して」「何を覚えている？」の専用機能は用意しない。将来必要になった場合は、
   providerをラップせずbankの設定・Skill・cronで実現する方針とする（[ADR-0008](../adr/0008-hermes-agent-hindsight-vms.md)）。
 
@@ -1126,6 +1128,7 @@ secret bundleの復号確認は別枠で`make secrets-decrypt-check-agent`（ide
 | 2026-11-24 23:54 JST | 運用者 | main `ca209c3`から`make ansible-apply-agent`（#250 dshをomp 19.1.0へ置き換え、思考レベルの既定をhigh） | agent-vm changed=5（`runner-omp`の配布、`runner-dsh`の削除、Hermes/CDP tunnel再作成）、runner-vm changed=10（npm ci、`/usr/local/bin/omp`、`~/.omp/agent/`の設定、`/usr/local/bin/dsh`と`cordis.patch.yml`の削除）、failed=0。`hermes-runner`の`bash -c`・`bash -lc`で`omp/19.1.0`、`defaultThinkingLevel`が`high`、DGXの`glm-5.3-flash`が`low,medium,high,max`を持つことを確認。短い質問への応答は4秒・rc=0で、JSON出力は`stopReason: stop`。Hermesから`runner-omp`で起動できることを運用者が確認。`~/.dsh`の旧セッションは残置。再applyのchanged=0と`agent-job`での再開は未確認 |
 | 2026-12-23 | 運用者 | `make ansible-apply-agent`（[Authelia の OIDC ログイン](#authelia-でのログインoidc)） | agent changed=5、runner changed=0、failed=0。Hermes と cdp-tunnel の再作成は1回。Webapp と Desktop のログインを利用者が確認 |
 | 2026-12-25 01:12〜01:16 JST | 運用者 | 更新前バックアップ`20261224T161219Z`を取得後、main `16a6521`から`make ansible-apply-agent`を2回（#330/#332/#333 Hindsight 1.4.1-slim、派生image `v0.23.4-4`）。weekly-reviewの`SKILL.md`は手で置き換え | 1回目はagent-vm changed=6、2回目は両VMともchanged=0。DB migration 8本がエラー無しで完了し、記憶10191件・文書626件は反映前と同じ。`GET /version`は1.4.1、健康確認all checks passed。Hermesからのページ作成は成功したが、本文の生成は制限時間で失敗した（「記憶の運用」のページの項） |
+| 2026-12-25 02:28〜02:31 JST | 運用者 | main `bcf7846`から`make ansible-apply-agent`を2回（#334 ページ更新の制限時間） | 1回目はagent-vm changed=2、2回目は両VMともchanged=0。失敗したページ更新を`retry`で再実行し、本文の生成は約6分半で完了したが、埋め込みの制限時間で失敗した |
 
 ## ファイルの受け渡し（issue #194、2026-11-05反映済み）
 
