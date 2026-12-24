@@ -26,7 +26,7 @@ volumeはimageから`10002:10002 0700`を引き継ぐ。DAG・設定・helperは
 共通DAG設定もcheckoutの`base.yaml`を`/etc/dagu/base.yaml`へread-only bindする。
 Daguは`2.22.4`、huggingface_hubは`2.8.0`（hf-xet `1.8.2`）。image tagは`2.22.4-hf2.8.0`。
 2026-12-24にCIで公開し、認証なしでのmanifest取得とdigest指定pullを確認してから、Composeのdigestを固定した。
-この版の本番での動作は未確認。確認済みの範囲は後述の2026-12-24のローカル検証を参照する。
+2026-12-25に本番へ反映し、起動と新規取得を確認した。確認済みの範囲は後述の「hub 2.8.0の検証」を参照する。
 Dagu coordinator、terminal、git sync、Cloud report / remote accessは無効。
 `permissions.write_dags: false`でUIからDAGを変更できない。healthは`/api/v1/health`。
 `public_url: https://hf-downloader.kojigenba-srv.com`でCaddy越しの公開originを指定する。
@@ -296,11 +296,12 @@ tokenありの一覧取得で合計465.0 GB・35 filesが出ること、NFS上�
 subdirectory内のfile名（`BF16/...`）が`current`に出ること、stderrが0行（hfの案内・進捗警告なし）であることを確認した。
 過去の本番受け入れ記録・初回公開tagは履歴として旧版表記を保持する。
 
-## hub 2.8.0のローカル検証（2026-12-24）
+## hub 2.8.0の検証（2026-12-24〜25）
+
+### ローカル（2026-12-24）
 
 Dagu 2.22.4 / hub 2.8.0 / hf-xet 1.8.2をローカルでbuildし、2GB上限・read-only・capabilityなし・匿名token・
 ext4の偽ai・表示間隔2〜3秒で試した。`*.hf.co`は通常のDNSで解決できた。
-**本番、NFS、tokenあり、数百GB規模、Caddy / Authelia経由の操作は未確認。**
 
 - 単体試験32件が成功。更新時の進捗の新しい試験は、修正前のhelperでは失敗する。
 - helperの直接実行で、`hf-internal-testing/tiny-random-bert`の全10 filesとdataset `lhoestq/demo1`の`*.csv` 2 files（2並列）を取得。
@@ -321,6 +322,26 @@ Progress: 0.0 / 1.0 GB (1.2%)  files 9/10  now 0 MB/s  avg 0 MB/s  ETA --  curre
 Progress: 0.5 / 1.0 GB (54.8%)  files 9/10  now 67 MB/s  avg 0 MB/s  ETA 1m  current model.safetensors
 Progress: 1.0 / 1.0 GB (100.0%)  files 10/10  now 90 MB/s  avg 0 MB/s  ETA 0m
 ```
+
+### 本番（2026-12-25）
+
+#329のmerge後、00:22のreconcileでhf-downloaderだけが再作成された。固定したdigestで起動してhealthy・再起動0回、
+版はhub 2.8.0 / hf-xet 1.8.2、container内のhelperはmainと同一だった。
+
+本番のtoken設定とNFS上のaiで`nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF`を新規取得した（`max_workers=1`）。
+
+- 8.2 GB・13 filesを1分55秒で取得してSucceeded。stderrは0行、`.incomplete`は0件。
+- 全13 filesの名前とサイズがHubの一覧と一致。所有者は10002:10002、file 0666 / directory 0777。SHA256は照合していない。
+- 進捗は次のとおりで、完了件数・速度・ETA・`current`も期待どおりだった。
+
+```text
+Progress: 0.0 / 8.2 GB (0.0%)  files 0/13  now 0 MB/s  avg 0 MB/s  ETA --
+Progress: 2.7 / 8.2 GB (32.6%)  files 1/13  now 90 MB/s  avg 90 MB/s  ETA 2m  current NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf
+Progress: 7.8 / 8.2 GB (94.4%)  files 1/13  now 84 MB/s  avg 86 MB/s  ETA 1m  current NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf
+Progress: 8.2 / 8.2 GB (100.0%)  files 13/13  now 19 MB/s  avg 72 MB/s  ETA 0m
+```
+
+**hub 2.8.0の本番で未確認:** 更新された古いfileの取り直しとその進捗表示、Stopと再開、失敗時の清掃、gated repo、数百GB規模の取得。
 
 ## 制約・トラブルシュート
 
