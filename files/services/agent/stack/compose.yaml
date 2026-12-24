@@ -300,7 +300,15 @@ services:
       # two-fact batch (2026-12-23). Keep the finite 8192 ceiling and small
       # two-fact batches rather than the default eight-fact batches.
       HINDSIGHT_API_CONSOLIDATION_LLM_BATCH_SIZE: "2"
-      HINDSIGHT_API_REFLECT_MAX_COMPLETION_TOKENS: "8192"
+      # A page is up to 4096 tokens plus reasoning (4.8k measured for a short
+      # one, 2026-12-25), so 8192 could cut it off.
+      HINDSIGHT_API_REFLECT_MAX_COMPLETION_TOKENS: "16384"
+      # The final page write runs at about 70 tokens/s on the DGX and hit the
+      # default 120 s per call and 300 s per refresh. Nobody waits on a page
+      # refresh. The wall limit also covers interactive reflect, whose calls
+      # keep their own 30 s limit.
+      HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_TIMEOUT: "600"
+      HINDSIGHT_API_REFLECT_WALL_TIMEOUT: "1200"
       # --- Telemetry / tracing off. ---
       HINDSIGHT_API_LLM_TRACE_ENABLED: "false"
       HINDSIGHT_API_OTEL_TRACES_ENABLED: "false"
