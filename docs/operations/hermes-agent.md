@@ -914,7 +914,7 @@ Runner の疎通失敗を直接示すものではない。運用者の確認で�
   各2回が120秒で失敗した。11/04の直接測定でもHindsightのwall timeout 300秒で504となり、
   内部LLM呼び出し7回すべてが各30秒で打ち切られた。この構成ではreflectが完了しないため、
   LLMの高速化やtimeout変更は行わずrecallを使う。
-- 既存環境の`weekly-review`更新手順（**未検証**）:
+- 既存環境の`weekly-review`更新手順（2026-12-25に`SKILL.md`の置き換えで実施）:
   repoの`files/services/agent/hermes/skills/weekly-review/SKILL.md`と
   VMの`/srv/agent/hermes/skills/weekly-review/SKILL.md`のsha256を比較し、稼働側に独自変更が
   あれば差分をレビューする。保守作業として承認を得て、この1ファイルをrepo版で置き換え、
@@ -980,7 +980,11 @@ Runner の疎通失敗を直接示すものではない。運用者の確認で�
     失敗した。本文を書く最後の1回が長いため、呼び出しを600秒、更新全体を1200秒、出力の上限を16384トークンにした
     （同日に本番反映）。推論の並列度は1なので、本文を書く間は会話からの記憶の抽出が後ろにずれる。
   - 続く再実行では、書けた本文（約1.1万字）の埋め込みがHindsight固定の30秒の制限を超えて失敗した。Hindsight側の埋め込みの上限を
-    2048トークンに下げる（**本番未反映**）。長いページの意味検索は先頭の約2048トークンだけが対象になる。全文検索は本文全体を使う。
+    2048トークンに下げた（同日に本番反映。約1.3万字のページの保存まで約7分で完了）。長いページの意味検索は先頭の約2048トークンだけが対象になる。全文検索は本文全体を使う。
+  - 内容は記憶の範囲に限られる。最初のページ「homelab 現状」は、撤去済みのKubernetesを稼働中と書くなど古かったため、同日に削除した。
+    記憶にはHermesとの会話と過去の会話exportしか無く、repoで進めた変更は入らないため。homelabの構成は`docs/CODEBASE_MAP.md`を参照させ、
+    ページはHermesとの会話にしか無い話題に使う。
+  - 2回目以降の更新は、本文の差分だけを直す別の処理を通る。DeepSeekで動くかは未検証。
 - 「覚えないで」「消して」「何を覚えている？」の専用機能は用意しない。将来必要になった場合は、
   providerをラップせずbankの設定・Skill・cronで実現する方針とする（[ADR-0008](../adr/0008-hermes-agent-hindsight-vms.md)）。
 
@@ -1129,6 +1133,7 @@ secret bundleの復号確認は別枠で`make secrets-decrypt-check-agent`（ide
 | 2026-12-23 | 運用者 | `make ansible-apply-agent`（[Authelia の OIDC ログイン](#authelia-でのログインoidc)） | agent changed=5、runner changed=0、failed=0。Hermes と cdp-tunnel の再作成は1回。Webapp と Desktop のログインを利用者が確認 |
 | 2026-12-25 01:12〜01:16 JST | 運用者 | 更新前バックアップ`20261224T161219Z`を取得後、main `16a6521`から`make ansible-apply-agent`を2回（#330/#332/#333 Hindsight 1.4.1-slim、派生image `v0.23.4-4`）。weekly-reviewの`SKILL.md`は手で置き換え | 1回目はagent-vm changed=6、2回目は両VMともchanged=0。DB migration 8本がエラー無しで完了し、記憶10191件・文書626件は反映前と同じ。`GET /version`は1.4.1、健康確認all checks passed。Hermesからのページ作成は成功したが、本文の生成は制限時間で失敗した（「記憶の運用」のページの項） |
 | 2026-12-25 02:28〜02:31 JST | 運用者 | main `bcf7846`から`make ansible-apply-agent`を2回（#334 ページ更新の制限時間） | 1回目はagent-vm changed=2、2回目は両VMともchanged=0。失敗したページ更新を`retry`で再実行し、本文の生成は約6分半で完了したが、埋め込みの制限時間で失敗した |
+| 2026-12-25 03:23〜03:26 JST | 運用者 | main `ae47a12`から`make ansible-apply-agent`を2回（#335 埋め込みの上限2048） | 1回目はagent-vm changed=2、2回目は両VMともchanged=0。再実行したページ更新が約7分で完了し、`failed_operations`は0に戻った。ページは内容が古いため利用者の了承を得て削除した |
 
 ## ファイルの受け渡し（issue #194、2026-11-05反映済み）
 
