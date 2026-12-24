@@ -52,7 +52,7 @@ class DownloadTest(unittest.TestCase):
 
     def test_progress_sizes_current_and_unrelated_files(self):
         params = hf.validate({'repo_id': 'a/b'})
-        # Verified against huggingface_hub 2.4.0's _short_hash, independently
+        # Verified against huggingface_hub 2.8.0's _short_hash, independently
         # of our key function, including the per-download uuid suffix.
         self.assertEqual(hf.incomplete_key('model.safetensors'), 'xGOKKLRSlIhH692hSVvI1-gpoa8=')
         key = 'sub/xGOKKLRSlIhH692hSVvI1-gpoa8='
@@ -89,6 +89,41 @@ class DownloadTest(unittest.TestCase):
         self.assertIn('0.6 / 1.0 GB (60.0%)  files 1/2  now 40 MB/s  avg 40 MB/s  ETA 1m', lines[0])
         self.assertIn('(100.0%)  files 1/2  now 80 MB/s  avg 60 MB/s  ETA 0m', lines[1])
         self.assertNotIn('current', output.getvalue())
+
+    def test_progress_refresh_counts_only_the_partial(self):
+        # huggingface_hub >= 2.5 keeps the outdated file until the new one is complete.
+        params = hf.validate({'repo_id': 'a/b'})
+        targets = {'kept.bin': 200_000_000, 'sub/model.bin': 800_000_000}
+        name = '.cache/huggingface/download/' + hf.incomplete_key('sub/model.bin') + '.etag.ab12cd34.incomplete'
+        for old_size in (300_000_000, 800_000_000, 5_000_000_000):
+            with self.subTest(old_size=old_size):
+                stale = {'kept.bin': 200_000_000, 'sub/model.bin': old_size}
+                # Not started yet: the outdated file cannot be told apart, but never exceeds its new size.
+                self.assertEqual(hf.progress_amount(stale, targets, params, stale),
+                                 (200_000_000 + min(old_size, 800_000_000), 2, None))
+                for size in (0, 400_000_000, 800_000_000):
+                    self.assertEqual(hf.progress_amount({**stale, name: size}, targets, params, stale),
+                                     (200_000_000 + size, 1, 'sub/model.bin'))
+        stale = {'kept.bin': 200_000_000, 'sub/model.bin': 800_000_000}
+        final = {'kept.bin': 200_000_000, 'sub/model.bin': 800_000_000}
+        # An unknown name cannot be matched to the outdated file, so its bytes are still added.
+        unknown = {**stale, '.cache/huggingface/download/new-format.incomplete': 100_000_000}
+        self.assertEqual(hf.progress_amount(unknown, targets, params, stale), (1_100_000_000, 2, None))
+        output = io.StringIO()
+        with patch.object(hf, 'list_targets', return_value=targets), \
+             patch.object(hf, 'scan_progress', side_effect=[stale, stale, {**stale, name: 100_000_000},
+                                                            {**stale, name: 500_000_000}, final]), \
+             patch.object(hf.time, 'monotonic', side_effect=[0, 0, 10, 20, 30]), redirect_stdout(output):
+            progress = hf.Progress(Path('/unused'), params)
+            for _ in range(3):
+                progress.emit()
+            progress.finish(True)
+        lines = output.getvalue().splitlines()
+        self.assertIn('1.0 / 1.0 GB (100.0%)  files 2/2', lines[0])
+        self.assertIn('0.3 / 1.0 GB (30.0%)  files 1/2  now 0 MB/s', lines[1])
+        self.assertIn('0.7 / 1.0 GB (70.0%)  files 1/2  now 40 MB/s', lines[2])
+        self.assertIn('ETA 1m  current sub/model.bin', lines[2])
+        self.assertIn('1.0 / 1.0 GB (100.0%)  files 2/2', lines[3])
 
     def test_progress_scan_never_follows_symlinks(self):
         with tempfile.TemporaryDirectory() as temp:
