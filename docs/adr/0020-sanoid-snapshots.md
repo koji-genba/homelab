@@ -1,7 +1,7 @@
 # ADR-0020: ZFSスナップショットをsanoidに統一する
 
 - 日付: 2026-12-26
-- 状態: 採用。repo実装済み、pve1への反映は未実施
+- 状態: 採用。2026-12-26にpve1へ反映済み
 - 関連: [#185](https://github.com/koji-genba/homelab/issues/185)、[運用手順](../operations/zfs-snapshots.md)
 - 更新する決定: [ADR-0010](0010-tank-gen3-cold-pool.md)のarchiveの自動snapshotの取り方。書き込み可とする決定と世代数は維持する
 
@@ -53,4 +53,6 @@ poolは`zpool status -x`で見る。`sanoid --monitor-health`は`autosnap`があ
 - 停止中に過ぎた分を起動後に取り直す。
 - poolのDEGRADEDとスナップショットの遅れの通知（偽の送信先）。
 
-PVEのkernelでの動作、pve1への反映、実際のDiscordへの送信は、この時点では未検証である。
+同日07:44 JSTにpve1（ZFS 2.4.2-pve1）へ反映し、改名による引き継ぎ、初回の取得と削除、正常時の確認が動いた。
+定時の取得、実機での異常時の通知、再起動後の動き、ファイルの復元は、この時点では未確認である。
+結果は[切り替えの記録](../operations/zfs-snapshots.md#切り替えの記録2026-12-26)に残す。

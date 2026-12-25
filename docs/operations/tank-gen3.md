@@ -167,7 +167,7 @@ DGX 2台とApps VMからも参照されていないことを確認した。
 
 archiveは通常も`readonly=off`とし、Sambaから書き込み可能にする。
 誤削除・誤上書き・ランサムウェアに備え、sanoidで自動snapshotを取る。
-対象・時刻・世代・確認・復元と反映状況は[ZFSスナップショット運用](zfs-snapshots.md)を参照する。
+対象・時刻・世代・確認・復元は[ZFSスナップショット運用](zfs-snapshots.md)を参照する。
 同じpool上の世代保持であり、別媒体backupの代わりではない。
 
 2026-11-04に`@to-gen3-1`・`@to-gen3-2`を削除し、初期記録は`@verified-20261031`だけを保持する。

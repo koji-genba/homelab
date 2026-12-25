@@ -80,12 +80,12 @@ logrotateは配置済みの設定を`--debug`で検証する。`--tags storage_j
 操作手順は[Tiered Storage](../../../../docs/operations/tiered-storage.md#storage-jobsのansible反映手順)を参照する。
 
 `zfs_snapshots` roleは[group_vars/pve.yml](group_vars/pve.yml)の対象と世代からsanoidを設定し、
-毎日08:00の確認とDiscord通知を置く（pve1へは未反映）。対象のmountと、`nut` roleが置く`/etc/nut/discord-webhook`の存在を
+毎日08:00の確認とDiscord通知を置く（2026-12-26に反映済み）。対象のmountと、`nut` roleが置く`/etc/nut/discord-webhook`の存在を
 先に検査する（中身は読まない）。以前の形式の名前が残っていると、導入前に止まる。check modeでは警告だけを出す。
 止まっても以前のジョブが残るよう、`storage_jobs`より前に置く。
 sanoidは設定ファイルが無い間は動かないため、timezoneのdrop-inを読み込ませてから設定ファイルを置く。
 未導入のcheckでは、置く予定の設定を表示する。`--tags zfs_snapshots`に絞るとNUTの復号は走らない。
-初回の切り替えと運用は[ZFSスナップショット運用](../../../../docs/operations/zfs-snapshots.md)に従う。
+運用と切り替えの記録は[ZFSスナップショット運用](../../../../docs/operations/zfs-snapshots.md)に従う。
 
 `nfs_exports` roleは[group_vars/pve.yml](group_vars/pve.yml)を正本として`/etc/exports`を管理する。
 既存の`findmnt`と`exportfs`を使う。check modeでも各pathのmount sourceとfstypeを照合し、

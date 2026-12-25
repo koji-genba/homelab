@@ -27,7 +27,7 @@ browser
 ## 設計上の判断
 
 - **dataは`apps`親exportの下に置く。** 親exportはApps VMの`/32`に公開する。
-  chat履歴も`apps`の[自動snapshot](zfs-snapshots.md)（反映状況はリンク先）と
+  chat履歴も`apps`の[自動snapshot](zfs-snapshots.md)と
   [#190の移行前snapshot](nfs-export.md#issue-190)の対象になる
 - **session署名keyをSOPS bundleへ足さない。** keyはimageが
   `/app/backend/data/.webui_secret_key`へ生成する（`WEBUI_SECRET_KEY_FILE`）。dataと一緒に

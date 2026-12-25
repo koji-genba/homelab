@@ -25,4 +25,4 @@ ADR は採用時点の判断を固定するもので、前提が変わった場�
 | [0017](0017-operator-defaults.md) | 採用、実機移行は未検証 | operator認証情報とTerraform入力の既定値 |
 | [0018](0018-runner-omp.md) | 採用。repo実装済み、実機は未検証 | dsh を omp に置き換え、Runner VM を隔離境界として DGX 推論を利用する |
 | [0019](0019-authelia.md) | 採用。基盤・ゲート・OIDCは本番反映済み、復元・rollback等は未検証 | Autheliaとone_factor、アプリ別SSO、週次vzdumpと固定OIDC subject |
-| [0020](0020-sanoid-snapshots.md) | 採用。repo実装済み、pve1への反映は未実施 | ZFSスナップショットの取得・削除をsanoidに統一し、異常をDiscordへ通知する |
+| [0020](0020-sanoid-snapshots.md) | 採用。2026-12-26にpve1へ反映済み | ZFSスナップショットの取得・削除をsanoidに統一し、異常をDiscordへ通知する |

@@ -63,4 +63,4 @@ tank-gen1は`tank-gen1/data`だけが残るデータの無いpoolで、archive�
 
 archiveの自動snapshotの取得と削除を[ADR-0020](0020-sanoid-snapshots.md)でsanoidへ移すと決めた。
 書き込み可とする決定と世代数（日14・週8・月12）は変えない。`@verified-20261031`は自動削除の対象外のまま残す。
-対象・時刻・反映状況は[ZFSスナップショット運用](../operations/zfs-snapshots.md)を正とする。
+対象・時刻は[ZFSスナップショット運用](../operations/zfs-snapshots.md)を正とする。

@@ -251,7 +251,7 @@ scratchのmarkerはsnapshot/backupに含めず、喪失時はREADME・dataset・
 
 markerはApps VMの未mount directoryには絶対に作らない。NFS server local consoleで対象datasetとpathを
 確認して作成し、scratch・hermes以外は各datasetのsnapshot/backup方針に従う。`shared`・`archive`・`apps`は
-[自動snapshot](zfs-snapshots.md)の対象である（`apps`は2026-12-26にrepoへ追加、pve1へは未反映）。旧datasetのPhase 5直前snapshotは2026-11-04に了承を得て削除した。
+[自動snapshot](zfs-snapshots.md)の対象である（`apps`は2026-12-26から）。旧datasetのPhase 5直前snapshotは2026-11-04に了承を得て削除した。
 #190では改名直前に手動snapshotを取得する。
 
 ## Ansible反映手順

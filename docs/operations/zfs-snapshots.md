@@ -3,9 +3,7 @@
 pve1のスナップショットの取得と削除は[sanoid](https://github.com/jimsalterjrs/sanoid)に任せる。
 判断の理由は[ADR-0020](../adr/0020-sanoid-snapshots.md)を参照する。
 
-> **反映状況（2026-12-26）**: repoに実装しただけで、pve1には未反映。[切り替え手順](#切り替え手順初回だけ)が終わるまで、
-> 実機では以前の`mover.sh`（sharedを05:00のmover完了後）と`archive-snapshot.sh`（archiveを04:30）が
-> スナップショットを取り続ける。`apps`の自動スナップショットはまだ無い。
+2026-12-26 07:44 JSTにpve1へ反映した（[切り替えの記録](#切り替えの記録2026-12-26)）。
 
 ## 対象と世代
 
@@ -120,6 +118,8 @@ cp -a '/mnt/tank-gen2/data/shared/.zfs/snapshot/<スナップショット名>/<�
 - 世代数を0にすると、その種別の`autosnap`が次の実行ですべて消える。
 - 対象から外したdatasetのスナップショットは消えずに残る。不要なら手で消す。
 - 対象のdatasetを`zfs send`・`receive`している間は、世代の削除が次回以降に延びる。
+- 止めたいときは`systemctl disable --now sanoid.timer`を実行する。取得と削除が止まり、既存のスナップショットは残る。
+  Ansibleを反映すると再び有効になる。
 
 ## 手動のスナップショット
 
@@ -137,46 +137,32 @@ zfs destroy tank-gen2/data/shared@pre-migration-YYYYMMDD
 | `tank-gen3/data/archive@verified-20261031` | tank-gen3への移行後の基準点 |
 | `tank-gen2/data/apps@pre-rename-20261219` | [#190の改名](nfs-export.md#移行前snapshotの保持と削除)の切り戻し用。最低14日間保持する |
 
-## 切り替え手順（初回だけ）
+## 切り替えの記録（2026-12-26）
 
-未実施。以前のスナップショットをsanoidの名前に変えて世代を引き継いでから、sanoidを動かす。
-改名しないと、以前の分は数えられず、削除もされずに残る。
+`mover.sh`と`archive-snapshot.sh`が取っていたスナップショットを、sanoidの名前に改名して引き継いだ。
 
-04:30〜05:30を避けて行う。改名と反映の間に以前のジョブが動くと、古い形式の名前がまた増えるためである。
+- 旧名の51個を改名し、前後で`creation`とGUIDが一致した。
+- Ansibleの反映は`changed=10 failed=0`、再checkは`changed=0`だった。
+- 初回の取得で、3つのdatasetに日次・週次・月次が1個ずつ増えた。世代数を超えた`shared`の日次と週次が1個ずつ消え、
+  手動の2つは残った。
+- `homelab-snapshot-check`は`異常なし`、`homelab-discord-send`の試験送信は成功で終わった。
+- pve1の版は、sanoid 2.2.0-2、ZFS 2.4.2-pve1。
 
-1. 管理端末で差分を確認する。sanoidが未導入でも最後まで通り、改名が必要なスナップショットと、
-   生成される`sanoid.conf`が表示される。
+まだ確認していないこと:
 
-   ```sh
-   make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags storage_jobs,zfs_snapshots --check --diff'
-   ```
+- 05:30の定時の取得
+- 実機での異常時の通知と、Discordの画面での受信
+- 再起動後のsanoidの動き
+- [ファイルの復元](#ファイルの復元)
 
-2. pve1で、次の形に完全一致するものだけを`zfs rename`で改名する。1回限りの作業なので、スクリプトはrepoに置かない。
+改名の規則は次のとおり。旧名が残っていると`zfs_snapshots` roleは反映を止めるので、この規則で改名してから反映し直す。
 
-   | dataset | 以前の名前 |
-   | --- | --- |
-   | `tank-gen2/data/shared` | `daily-YYYY-MM-DD`、`weekly-YYYY-MM-DD`、`monthly-YYYY-MM-DD` |
-   | `tank-gen3/data/archive` | `daily-YYYYMMDD`、`weekly-YYYYMMDD`、`monthly-YYYYMMDD` |
+| dataset | 旧名 |
+| --- | --- |
+| `tank-gen2/data/shared` | `daily-YYYY-MM-DD`、`weekly-YYYY-MM-DD`、`monthly-YYYY-MM-DD` |
+| `tank-gen3/data/archive` | `daily-YYYYMMDD`、`weekly-YYYYMMDD`、`monthly-YYYYMMDD` |
 
-   新しい名前は`autosnap_<日時>_<種別>`で、日時には各スナップショットの`creation`を日本時間で使う。
-   前後で`zfs list -H -t snapshot -d 1 -o name,creation`を保存し、数と`creation`が変わらないことを確かめる。
-   `/var/cache/sanoid`に古い一覧が残っていれば`rm -f /var/cache/sanoid/snapshots.txt`で消す。
-   残っていると新しい名前が最長15分見えず、余分に取り直す。初回はsanoidが未導入なので、通常は無い。
-3. すぐに反映する。sanoidの導入、以前のジョブの削除の順に進む。2つのtagは一緒に指定する。
-   `zfs_snapshots`だけを反映すると、以前のジョブも残って二重に取る。
-   古い形式の名前が残っていれば、sanoidを導入する前に止まる。以前のジョブはまだ動いているので、
-   残りを改名してからもう一度反映する。
+新しい名前は`autosnap_<日時>_<種別>`で、日時には各スナップショットの`creation`を日本時間で使う。
+改名後は`rm -f /var/cache/sanoid/snapshots.txt`で古い一覧を消す。残っていると新しい名前が最長15分見えず、余分に取り直す。
 
-   ```sh
-   make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags storage_jobs,zfs_snapshots'
-   ```
-
-4. 15分以内に最初の取得が動く。引き継いだ分は05:30より前に取られているため、予定時刻以降の分が無いとみなされ、
-   3つのdatasetに日次・週次・月次が1個ずつ増える。世代数を超えた種別は、続く削除で古いものから減る。
-5. 確認コマンドと`systemctl start homelab-snapshot-check.service`で異常が無いことを確かめ、
-   手順1のcheckが`changed=0`になることを確認する。
-6. 翌日の05:30以降に日次が増えていることを確認し、このページの反映状況を更新する。
-
-`/var/log/archive-snapshot.log`とそのローテーション済みファイルは残る。不要になったら手で消す。
-
-止めたいときは`systemctl disable --now sanoid.timer`を実行する。取得と削除が止まり、既存のスナップショットは残る。
+`/var/log/archive-snapshot.log`とそのローテーション済みファイルはpve1に残っている。不要になったら手で消す。

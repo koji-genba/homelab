@@ -64,7 +64,7 @@ cache-poolの容量に対して日次書き込みが満杯になることはな�
 **ZFS snapshotはmoverと独立**
 sanoidが毎日05:30に、moverの成否に関係なくHDD側の状態をsnapshotする。
 最近変更されたファイルや転送中の変更でSKIPされたファイルはSSDに残りうるため、SSD上の残存データは含まれない。
-対象・世代・反映状況は[ZFSスナップショット運用](zfs-snapshots.md)を参照する。
+対象・世代は[ZFSスナップショット運用](zfs-snapshots.md)を参照する。
 
 **/mnt/tank-gen2/data/sharedのNFS exportも残す**
 mergerfsを通さない直接経路として維持。大事なデータのコピーやパフォーマンス比較用。
