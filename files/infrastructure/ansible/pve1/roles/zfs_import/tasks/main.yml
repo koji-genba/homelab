@@ -1,0 +1,51 @@
+---
+- name: Read the imported ZFS pools
+  ansible.builtin.command:
+    argv: [zpool, list, -H, -o, name]
+  register: zfs_import_imported
+  check_mode: false
+  changed_when: false
+
+# This role never imports a pool. On a rebuilt host the operator does that first.
+- name: Require every declared pool to be imported
+  ansible.builtin.assert:
+    quiet: true
+    that: zfs_import_missing_pools | length == 0
+    fail_msg: >-
+      Declared pools are not imported: {{ zfs_import_missing_pools | join(', ') }}.
+      Check zfs_import_pools for typos, or import the pools by hand first.
+      See docs/operations/proxmox-host-recovery.md.
+
+# Pool names need systemd escaping (tank-gen1 becomes tank\x2dgen1).
+- name: Generate the import unit names
+  ansible.builtin.command:
+    argv: "{{ ['systemd-escape', '--template=zfs-import@.service'] + zfs_import_pools }}"
+  register: zfs_import_escaped
+  check_mode: false
+  changed_when: false
+
+# Enable only. The pools are already imported, so starting a unit would fail.
+- name: Enable the import unit of every declared pool
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+  loop: "{{ zfs_import_units }}"
+
+- name: Find the enabled import units
+  ansible.builtin.find:
+    paths: /etc/systemd/system/zfs-import.target.wants
+    patterns: 'zfs-import@*.service'
+    file_type: link
+  register: zfs_import_enabled
+
+# Report only: the operator decides whether to declare a pool or disable a unit.
+- name: Report pools and import units that differ from the declaration
+  ansible.builtin.debug:
+    msg:
+      warning: >-
+        WARNING: Imported pools or enabled zfs-import@ units differ from zfs_import_pools.
+        See docs/operations/proxmox-host-recovery.md.
+      undeclared_pools: "{{ zfs_import_undeclared_pools }}"
+      undeclared_units: "{{ zfs_import_undeclared_units }}"
+  when: zfs_import_undeclared_pools | length > 0 or zfs_import_undeclared_units | length > 0
+  changed_when: ansible_check_mode

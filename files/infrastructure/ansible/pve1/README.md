@@ -1,7 +1,7 @@
 # pve1 Ansible root
 
-**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、mergerfsのfstab行、mover、ZFSスナップショット、NFS export、AutheliaでログインするOpenID realmを管理する**。
-ZFS poolとdataset・`zfs-import@`は個別の運用手順に従う。
+**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、`zfs-import@`の有効化、mergerfsのfstab行、mover、ZFSスナップショット、NFS export、AutheliaでログインするOpenID realmを管理する**。
+ZFS poolとdatasetの作成とpoolのimportは手動で、個別の運用手順に従う。
 Apps / Agent / gateway / ElastiFlow の root とは独立し、reconcile からは実行しない。
 対象は `root@192.168.10.11`。sudo は使わず、追加パッケージは Debian の
 `nut-server` / `nut-client` と `sanoid`（必須依存を含む）だけ。python3、curl、logger は既存のものを使う。
@@ -65,6 +65,11 @@ storageは`is_mountpoint`でmountがないときにofflineになる。jobはVM 1
 日曜01:00 JST、snapshot・zstd、直近3世代。check modeでは差がある設定の変更前後を表示する。
 `--tags vm_backup`でdataset作成後にstorageとjobの設定だけを扱える。datasetの手動作成と
 初回backup・復元の確認は[pve1運用手順](../../../../docs/operations/proxmox-host-recovery.md#apps-vmの週次vzdump)に従う。
+
+`zfs_import` roleは[group_vars/pve.yml](group_vars/pve.yml)の`zfs_import_pools`の各poolについて`zfs-import@`を有効にする。
+宣言したpoolがimportされていなければ何も変更せずに止まる。poolのimportとunitの起動はしない。
+宣言にないpoolや`zfs-import@`のunitは警告するだけで、無効にしない。`--tags zfs_import`に絞るとNUTの復号は走らない。
+手順は[データpoolのimportとmergerfs](../../../../docs/operations/proxmox-host-recovery.md#データpoolのimportとmergerfs)に従う。
 
 `mergerfs_mount` roleは[group_vars/pve.yml](group_vars/pve.yml)を正本として`/etc/fstab`の`/mnt/shared`行を管理する。
 `--tags mergerfs --check --diff`でbranchとunionのmount、fstab行、稼働中のmergerfs引数を照合する。

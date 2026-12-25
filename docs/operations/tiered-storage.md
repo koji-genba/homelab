@@ -130,7 +130,7 @@ VM→NFS→mergerfsの順序修正は[UPS運用](ups-nut.md#pve-guestsとnfsの�
 `x-systemd.requires=zfs-mount.service`: `zfs-mount.service`へのRequires / After依存を加え、
 ZFSより先にmergerfsがmountされるのを防ぐ。2026-10-27にpve1へ反映し、再起動で順序を確認した。
 poolの起動時importは全poolの個別`zfs-import@`を有効にする方式に揃える。
-新しいpoolを追加する場合も登録を必須とし、手順と確認範囲は
+登録はpve1 Ansibleの`zfs_import` roleで行う。新しいpoolを追加する場合も登録を必須とし、手順と確認範囲は
 [ホスト復旧手順](proxmox-host-recovery.md#データpoolのimportとmergerfs)を参照する。
 
 ### /etc/exports

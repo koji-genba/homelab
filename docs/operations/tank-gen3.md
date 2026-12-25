@@ -23,8 +23,9 @@ long testは読み出しの検査であり、ホストからの全面書込み�
 
 ## 起動とscrub
 
-poolを作成・importしたら、`systemd-escape --template=zfs-import@.service tank-gen3`で生成した
-`zfs-import@tank\x2dgen3.service`を必ずenableする。既にimport済みのpoolにunitをstartしない。
+poolを作成・importしたら、`zfs-import@tank\x2dgen3.service`を必ずenableする。
+pve1 Ansibleの`zfs_import` roleで行う（[手順](proxmox-host-recovery.md#データpoolのimportとmergerfs)）。
+既にimport済みのpoolにunitをstartしない。
 全5 poolの個別importを揃え、次の計画再起動でimport → dataset mount → NFSの順とclient復帰を確認する。
 
 Debianの既定scrubからこのpoolだけを外す。

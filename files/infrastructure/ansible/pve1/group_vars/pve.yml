@@ -37,6 +37,14 @@ vm_backup_keep_last: 3
 vm_backup_compress: zstd
 vm_backup_mode: snapshot
 
+# #163: pve1 data pools. Each one needs its zfs-import@ unit enabled.
+zfs_import_pools:
+  - vmpool
+  - tank-gen1
+  - tank-gen2
+  - tank-gen3
+  - cache-pool
+
 # #163: pve1 /etc/fstab. Keep the SSD branch first for category.create=ff.
 mergerfs_mount:
   path: /mnt/shared
