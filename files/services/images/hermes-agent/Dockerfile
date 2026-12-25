@@ -56,8 +56,9 @@ LABEL org.opencontainers.image.source="https://github.com/koji-genba/homelab" \
 # Present recalled memory as records about the user, not the agent's own experience,
 # and keep the leaked-note stripper matching the new wording.
 # Route the memory provider tools that its config turns on (hindsight_create_page).
+# Wait 12 seconds instead of 8 for automatic recall before dropping it.
 # Fail on upstream drift; remove each patch when the pinned base includes its fix.
-COPY patches/0001-remote-media-session-key.patch patches/0002-remote-workspace-move.patch patches/0003-memory-context-note.patch patches/0004-memory-provider-tool-routing.patch /tmp/hermes-patches/
+COPY patches/0001-remote-media-session-key.patch patches/0002-remote-workspace-move.patch patches/0003-memory-context-note.patch patches/0004-memory-provider-tool-routing.patch patches/0005-memory-prefetch-timeout.patch /tmp/hermes-patches/
 
 RUN set -eux; \
     cd /opt/hermes; \
