@@ -1,0 +1,36 @@
+# Managed by the pve1 Ansible root (zfs_snapshots).
+# Times are Japan time: the unit drop-ins replace Debian's TZ=UTC.
+{% for dataset in zfs_snapshots_datasets %}
+[{{ dataset }}]
+use_template = homelab
+
+{% endfor %}
+[template_homelab]
+autosnap = yes
+autoprune = yes
+frequently = 0
+hourly = 0
+daily = {{ zfs_snapshots_keep.daily }}
+weekly = {{ zfs_snapshots_keep.weekly }}
+monthly = {{ zfs_snapshots_keep.monthly }}
+yearly = 0
+
+# Daily, Monday and the 1st, each at 05:30.
+daily_hour = 5
+daily_min = 30
+weekly_wday = 1
+weekly_hour = 5
+weekly_min = 30
+monthly_mday = 1
+monthly_hour = 5
+monthly_min = 30
+
+# Set warn and crit together: sanoid ignores warn when crit is 0.
+# The 08:00 check sees 26.5 hours after one missed daily.
+monitor = yes
+daily_warn = 26h
+daily_crit = 48h
+weekly_warn = 8d
+weekly_crit = 10d
+monthly_warn = 33d
+monthly_crit = 40d

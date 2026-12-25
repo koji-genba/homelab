@@ -26,7 +26,7 @@ guest_startup_vms:
   - vmid: 111
     startup: order=3,down=180
 
-# #301: Use pve1 local time, ahead of archive-snapshot (04:30) and mover (05:00).
+# #301: Use pve1 local time, ahead of mover (05:00) and sanoid (05:30).
 vm_backup_storage_id: vm-backups
 vm_backup_storage_path: /mnt/tank-gen2/data/vm-backups
 vm_backup_dataset: tank-gen2/data/vm-backups
@@ -69,12 +69,16 @@ storage_jobs:
     logrotate_src: mover.logrotate
     logrotate_dest: /etc/logrotate.d/mover.logrotate
     schedule: '0 5 * * *'
-  - name: archive-snapshot
-    script_src: archive-snapshot.sh
-    script_dest: /usr/local/bin/archive-snapshot.sh
-    logrotate_src: archive-snapshot.logrotate
-    logrotate_dest: /etc/logrotate.d/archive-snapshot.logrotate
-    schedule: '30 4 * * *'
+
+# #185: sanoid datasets (children are not included) and generations to keep.
+zfs_snapshots_datasets:
+  - tank-gen2/data/shared
+  - tank-gen3/data/archive
+  - tank-gen2/data/apps
+zfs_snapshots_keep:
+  daily: 14
+  weekly: 8
+  monthly: 12
 
 # #163: pve1 /etc/exports. Preserve export, client and option order in the file.
 nfs_exports:

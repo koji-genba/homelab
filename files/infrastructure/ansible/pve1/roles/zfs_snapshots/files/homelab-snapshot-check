@@ -1,0 +1,73 @@
+#!/usr/bin/python3
+"""Report stale snapshots and unhealthy pools; stay silent when all is well.
+
+sanoid exits 0 even when zfs snapshot or destroy fails, so check the actual age.
+"""
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+
+SANOID = '/usr/sbin/sanoid'
+ZPOOL = '/usr/sbin/zpool'
+SENDER = '/usr/local/sbin/homelab-discord-send'
+TIMEOUT = 120
+# Leave room for both sections within Discord's limit.
+OUTPUT_LIMIT = 850
+# zpool status -x exits 0 even when a pool has problems.
+POOLS_HEALTHY = 'all pools are healthy'
+
+
+def check(command, healthy_output=None):
+    """Return a problem description, or None when the check passes."""
+    try:
+        result = subprocess.run(
+            command, env={**os.environ, 'LC_ALL': 'C'},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, encoding='utf-8', errors='replace',
+            timeout=TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        return f'{TIMEOUT} 秒以内に終わりませんでした'
+    except OSError as error:
+        return f'{command[0]} を実行できません: {error.strerror}'
+    output = result.stdout.strip()
+    if result.returncode == 0 and healthy_output in (None, output):
+        return None
+    output = output or '(出力なし)'
+    if len(output) > OUTPUT_LIMIT:
+        output = output[:OUTPUT_LIMIT] + ' ...'
+    # zpool reports problems with exit code 0, which would look like success.
+    code = f'終了コード {result.returncode}' if result.returncode else ''
+    return f'{code}\n{output}'
+
+
+def main():
+    # A private cache and lock keep sanoid from reading a list that
+    # sanoid.timer is rewriting, or one that is up to 15 minutes old.
+    with tempfile.TemporaryDirectory(prefix='homelab-snapshot-check-') as state_dir:
+        snapshots = check([SANOID, '--monitor-snapshots',
+                           f'--cache-dir={state_dir}', f'--run-dir={state_dir}'])
+    # Unlike sanoid --monitor-health, this covers every imported pool.
+    pools = check([ZPOOL, 'status', '-x'], POOLS_HEALTHY)
+    problems = [f'【{title}】{problem}' for title, problem in
+                (('スナップショットの新しさ', snapshots), ('ZFS pool の状態', pools)) if problem]
+    if not problems:
+        print('異常なし')
+        return 0
+    text = '\n'.join([f'{socket.gethostname()}: ZFS の確認で異常が見つかりました', *problems])
+    # Keep the reason in the journal even if Discord is unreachable.
+    print(text, flush=True)
+    try:
+        sent = subprocess.run([SENDER], input=text, encoding='utf-8',
+                              timeout=60, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        sent = False
+    if not sent:
+        print('通知を送れませんでした', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

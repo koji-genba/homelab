@@ -472,8 +472,8 @@ vzdumpからの復元ができない場合は、以下の手順でrepoから再�
 
 2026-11-04の補足: 明示の了承を得て、同日23:57にこのsnapshotを削除した。
 撤去時に削除したPVC directory 8件を戻せる最後のsnapshotだったが、現在は復旧に使えない。
-削除後に`k8s-volumes`のsnapshotが0件であることを確認した。自動snapshotもない。
-取得方針は[issue #185](https://github.com/koji-genba/homelab/issues/185)で扱う。
+削除後に`k8s-volumes`のsnapshotが0件であることを確認した。
+改名後の`apps`の自動snapshotは[ZFSスナップショット運用](zfs-snapshots.md)を参照する。
 `state-backup`と利用中のdataset/dataは引き続き保護する。
 
 保護対象は`tank-gen2/data/apps`とSillyTavern、stashPad prod/staging、Open WebUIの4 directoryである。

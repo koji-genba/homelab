@@ -89,8 +89,8 @@ ls -la /mnt/tank-gen3/data/ai
 cat /mnt/tank-gen3/data/ai/.homelab-export   # -> ai
 ```
 
-`tank-gen3/data/ai`はsnapshot対象に含めない。`mover.sh`は`tank-gen2/data/shared`だけを見るため、
-追加設定は不要である。
+`tank-gen3/data/ai`はsnapshot対象に含めない。[sanoidの対象](zfs-snapshots.md#対象と世代)は
+明示したdatasetだけなので、追加設定は不要である。
 
 ## 手順B: Apps VM（管理端末から）
 

@@ -106,8 +106,8 @@ jobs:
         run: make caddy-gate-check
       - name: Storage mover regression check
         run: make mover-test
-      - name: Archive snapshot regression check
-        run: make archive-snapshot-test
+      - name: ZFS snapshot check and Discord delivery regression
+        run: make zfs-snapshots-test
       - name: HF downloader input and storage regression
         run: make hf-downloader-test
       - name: Shell lint

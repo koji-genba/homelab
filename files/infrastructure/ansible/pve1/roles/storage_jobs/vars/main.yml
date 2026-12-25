@@ -6,4 +6,7 @@ storage_jobs_legacy_lines:
   - '0 5 * * * /usr/local/bin/mover.sh'
   - '30 4 * * * /usr/local/bin/archive-snapshot.sh'
 storage_jobs_legacy_reference: '(mover|archive-snapshot)\.sh'
+storage_jobs_retired_files:
+  - /usr/local/bin/archive-snapshot.sh
+  - /etc/logrotate.d/archive-snapshot.logrotate
 storage_jobs_root_lines: "{{ storage_jobs_root_crontab.stdout.split('\n') }}"
