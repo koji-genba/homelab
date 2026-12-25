@@ -184,6 +184,11 @@ agent_stack_recall_min_reranker_score: 0.0
 # 4096) and replace the default heading with a neutral one. The note itself is
 # reworded by image patch 0003.
 agent_stack_recall_max_tokens: 1024
+# The search text is paired with each of the 20 candidates, so its length drives the
+# CPU reranker's time. It is cut from the head (plugin default 800 characters), so the
+# later part of a long message is not searched. The 34 conversation turns checked had
+# search texts of 116 characters or less.
+agent_stack_recall_max_input_chars: 300
 agent_stack_recall_prompt_preamble: "# ユーザーについての記録(参考)"
 # The one-shot pre-fetch container needs a resolver that answers the HF xet CDN
 # (the workstation/AdGuard path NXDOMAINs it). Runtime containers stay offline.

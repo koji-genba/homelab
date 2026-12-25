@@ -3,7 +3,8 @@
    retain_tool_outputs, thoughts: off, so tool output and mid-turn text never leave Hermes.
    page_tools, page_create_tool: on by user decision (2026-12-25); pages are LLM summaries of the
      bank, and Compose limits how often they refresh.
-   recall_cron: on, so scheduled runs keep getting recalled memory as before.
+   recall_cron: off, because a scheduled run searches with the head of the fixed notice Hermes
+     puts before every cron prompt, not with the job's instructions. hindsight_recall still works.
    mirror_builtin_memory: on, so MEMORY.md/USER.md entries keep being copied to the bank. #}
 {
   "mode": "local_external",
@@ -18,6 +19,7 @@
   "recall_budget": "mid",
   "recall_types": "observation,world,experience",
   "recall_max_tokens": {{ agent_stack_recall_max_tokens | int }},
+  "recall_max_input_chars": {{ agent_stack_recall_max_input_chars | int }},
   "recall_prompt_preamble": {{ agent_stack_recall_prompt_preamble | to_json }},
   "recall_min_scores": { "reranker": {{ agent_stack_recall_min_reranker_score | float | to_json }} },
   "auto_retain": true,
@@ -33,6 +35,6 @@
   "thoughts": false,
   "page_tools": true,
   "page_create_tool": true,
-  "recall_cron": true,
+  "recall_cron": false,
   "mirror_builtin_memory": true
 }

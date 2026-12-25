@@ -379,6 +379,14 @@ memory.eventsのmax/oom/oom_killも0だった。4g上限まで約1.24 GiBの余�
 | embedding 1 query | 0.08 / 0.17 |
 | Hindsight recall（小規模の本番bank、5 results） | 約0.43 / 未計測 |
 
+この表のrerankは短い文章（検索文は平均19 token、候補は平均52 token）での値で、実際の想起はもっと遅い。
+rerankerの時間は、検索文と20候補を合わせて読むtoken数でほぼ決まる。2026-12-21〜25の自動想起は45回中16回が
+8秒の制限を超えた（定期ジョブ6/6、ジョブの結果で始まるターン5/5、普通の会話5/34）。CPUの取り合いや順番待ちを
+示すものは見つからなかった。普通の会話の超過（8.1〜8.6秒）は、候補の記憶が長いためと推測する。
+本番で合成文（20候補、候補の長さは会話で返った記憶の分布に合わせた）を測ると、日本語の検索文40/100/200/400/800文字で
+rerankerの中央値は4.5/4.9/5.4/7.9/11.5秒だった（おおよそ`秒 = 4.0 + 0.020 × 検索文のtoken数`）。
+想起全体には埋め込みとDBの約0.4〜1.8秒が加わる。候補20件は品質のため維持する。
+
 2026-12-19、cpu-1.10.1の反映後に同じfixtureで直列測定した（warm-up 8回は破棄、各60回）。入力はWS13b・WS16と異なるため、
 32入力以降の行は参考値とする。
 
@@ -490,7 +498,11 @@ Hindsightプラグインの設定（`hindsight-config.json.j2`）は、上流の
   保存が会話の区切りか約10分後まで遅れ、送信が2回タイムアウトしたターンは失われる（上流 #7832）。
   falseで送れなかったターンは`/srv/agent/hermes/hindsight/unsent-retains/`に残る（会話の本文を含む）。
 - `retain_tool_outputs: false`、`thoughts: false`: tool出力とターン途中の内容をHindsightへ送らない。
-- `recall_cron: true`: cronの実行でも記憶を自動で想起する。
+- `recall_cron: false`: cronの実行では記憶を自動で想起しない。Hermesは全cronプロンプトの先頭に固定の英語の注意書き
+  （1100文字強）を付けるため、検索文はその先頭になり、ジョブの指示が入らない。`hindsight_recall` toolは引き続き使える。
+  ジョブの結果が会話に届いて始まるターンは普通の会話として扱われ、この設定では止まらない見込み（推測）。
+- `recall_max_input_chars: 300`（pluginの既定800）: 自動想起の検索文を先頭からこの長さで切る。検索文は20候補すべてと
+  組にしてrerankerが読むため、長さが時間に効く。長い発言の後半は検索に使われない。確認した会話34回の検索文は116文字以下。
 - `page_tools: true`、`page_create_tool: true`: ページを使う（「記憶の運用」を参照）。
 
 `config.yaml`の`plugins.enabled`に`memory/hindsight`が無いと、動作は変わらないが、起動のたびに
@@ -563,6 +575,10 @@ Hindsightサーバーは1.4.1-slimに合わせる（2026-12-25に本番反映済
 更新の前に`homelab-agent-backup`を実行してセット名を控える。旧版へ戻すときはimageだけを戻さず、
 [更新前のセットから復元する](hermes-agent-backup.md#イメージ更新と旧版への切り戻し)。
 資料の取り込み（knowledge bank）は使わないので`HINDSIGHT_API_ENABLE_KB: "false"`で止める。ページはこの設定と関係なく使える。
+
+派生image `v0.23.4-5`（PR #338、本番未反映）は`patches/0005-memory-prefetch-timeout.patch`で、自動想起を待つ時間を
+8秒から12秒へ延ばす。上流のNousResearch/hermes-agent#171231は2026-12-25時点で未マージで、取り込まれれば設定キーは
+`memory.prefetch_timeout_s`、既定は8秒になる見込み。このpatchと適用処理を外すときは、設定で12を指定しないと8秒に戻る。
 
 ### secret更新
 
