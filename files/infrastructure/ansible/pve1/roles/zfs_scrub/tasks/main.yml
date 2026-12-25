@@ -1,0 +1,81 @@
+---
+# Also stops the role before any change if tank-gen3 is not imported.
+- name: Read the Debian periodic scrub property of tank-gen3
+  ansible.builtin.command:
+    argv: [zfs, get, -H, -o, 'value,source', 'org.debian:periodic-scrub', tank-gen3]
+  register: zfs_scrub_property
+  check_mode: false
+  changed_when: false
+
+- name: Install the tank-gen3 scrub service
+  ansible.builtin.copy:
+    src: tank-gen3-scrub.service
+    dest: /etc/systemd/system/tank-gen3-scrub.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd for the ZFS scrub
+
+- name: Install the tank-gen3 scrub timer
+  ansible.builtin.copy:
+    src: tank-gen3-scrub.timer
+    dest: /etc/systemd/system/tank-gen3-scrub.timer
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd for the ZFS scrub
+    - Restart the tank-gen3 scrub timer
+
+- name: Load the changed units before enabling the timer
+  ansible.builtin.meta: flush_handlers
+
+# On the first --check the units are only simulated, so enabling would fail.
+- name: Find an existing scrub timer
+  ansible.builtin.stat:
+    path: /etc/systemd/system/tank-gen3-scrub.timer
+  register: zfs_scrub_timer_file
+
+# Only the timer: starting the service would start a scrub.
+- name: Enable and start the tank-gen3 scrub timer
+  ansible.builtin.systemd_service:
+    name: tank-gen3-scrub.timer
+    enabled: true
+    state: started
+  when: not ansible_check_mode or zfs_scrub_timer_file.stat.exists
+
+- name: Read the state of the tank-gen3 scrub timer
+  ansible.builtin.command:
+    argv: [systemctl, show, tank-gen3-scrub.timer, '--property=UnitFileState,ActiveState']
+  register: zfs_scrub_timer_state
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Require the tank-gen3 scrub timer to be enabled and active
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - "'UnitFileState=enabled' in zfs_scrub_timer_state.stdout_lines"
+      - "'ActiveState=active' in zfs_scrub_timer_state.stdout_lines"
+    fail_msg: >-
+      tank-gen3-scrub.timer is not enabled and active ({{ zfs_scrub_timer_state.stdout_lines | join(', ') }}).
+      The periodic scrub property was not changed.
+  when: not ansible_check_mode
+
+# Keep this last: the property removes tank-gen3 from Debian's monthly scrub.
+# If it were set without a working timer, tank-gen3 would never be scrubbed.
+- name: Exclude tank-gen3 from the Debian periodic scrub
+  ansible.builtin.command:
+    argv: [zfs, set, 'org.debian:periodic-scrub=disable', tank-gen3]
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - zfs_scrub_property.stdout.split() != ['disable', 'local']
+
+- name: Show the planned periodic scrub property change
+  ansible.builtin.debug:
+    msg: "Would set org.debian:periodic-scrub=disable on tank-gen3. Current value and source: {{ zfs_scrub_property.stdout.split() | join(', ') }}"
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - zfs_scrub_property.stdout.split() != ['disable', 'local']

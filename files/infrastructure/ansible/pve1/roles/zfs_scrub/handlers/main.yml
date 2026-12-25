@@ -1,0 +1,11 @@
+---
+- name: Reload systemd for the ZFS scrub
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+# Makes a changed schedule take effect. In check mode the unit may not exist yet.
+- name: Restart the tank-gen3 scrub timer
+  ansible.builtin.systemd_service:
+    name: tank-gen3-scrub.timer
+    state: restarted
+  when: not ansible_check_mode

@@ -816,7 +816,7 @@ VM初回構築・OS reboot・本番DR・Runner/NFSは実機未検証である。
 ## NUTとVM停止順の復元（未検証）
 
 ホストを作り直したら、USBのCPJ1200を接続し、管理端末からpve1専用Ansible rootを反映する。
-NUT、UPS停止に使うVM startup、pve-guestsのNFS順序、`zfs-import@`の有効化、mergerfsのfstab行、mover、スナップショット、NFS exportを管理する。
+NUT、UPS停止に使うVM startup、pve-guestsのNFS順序、`zfs-import@`の有効化、tank-gen3の四半期scrub、mergerfsのfstab行、mover、スナップショット、NFS exportを管理する。
 poolのimportとmergerfsの初回起動は上記の復旧手順に従う。
 シークレット・known_hostsの準備、check→apply、UPSの読み取りと停止・復電試験は
 [UPS / NUT運用](ups-nut.md)に従う。pve1へage鍵を配置しない。

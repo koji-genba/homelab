@@ -1,0 +1,6 @@
+[Unit]
+Description=Quarterly scrub of tank-gen3
+After=zfs-import.target
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/zpool scrub tank-gen3

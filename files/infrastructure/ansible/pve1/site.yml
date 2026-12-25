@@ -11,6 +11,8 @@
       tags: vm_backup
     - role: zfs_import
       tags: zfs_import
+    - role: zfs_scrub
+      tags: zfs_scrub
     - role: mergerfs_mount
       tags: mergerfs
     # Before storage_jobs: if this stops, the old snapshot jobs must stay in place.

@@ -126,7 +126,7 @@ homelab/
 │   │   ├── ansible/apps/         # site.yml + 8 roles + group_vars/inventory (+ *.example)
 │   │   ├── ansible/gateway/      # registered gateway prefs: site.yml, group_vars/gateway.yml, ansible.cfg; tracked inventory/hosts.yml + example
 │   │   ├── ansible/elastiflow/   # VM 103 native packages/config + commit/checksum-pinned dashboards; separate manual apply
-│   │   ├── ansible/pve1/         # NUT, guest_startup, guest_nfs_order, vm_backup, zfs_import, mergerfs_mount, zfs_snapshots, storage_jobs, nfs_exports, openid_realm; manual apply
+│   │   ├── ansible/pve1/         # NUT, guest_startup, guest_nfs_order, vm_backup, zfs_import, zfs_scrub, mergerfs_mount, zfs_snapshots, storage_jobs, nfs_exports, openid_realm; manual apply
 │   │   ├── ansible/agent/        # Agent/Runner VM OS root: site.yml, inventories, group_vars/{all,agent,runner}, roles
 │   │   │                         #   (common, docker, firewall, agent_storage, agent_stack, agent_ops, runner)
 │   │   ├── terraform/            # apps-vm, tailscale, agent-vm, runner-vm, elastiflow, tailscale-gateway, stashpad-dev (CI-validated)
@@ -533,6 +533,10 @@ covers provisioning, first-run checks, isolated restore testing and retention ve
 The pve1 `zfs_import` role runs before `mergerfs_mount` and enables `zfs-import@<pool>.service` for every pool in `zfs_import_pools`.
 It stops before any change if a declared pool is not imported, and never imports a pool or starts a unit.
 Undeclared pools and units are only reported. See the [pool import runbook](operations/proxmox-host-recovery.md#データpoolのimportとmergerfs).
+
+The pve1 `zfs_scrub` role runs after `zfs_import` and installs the quarterly tank-gen3 scrub service and timer.
+It sets `org.debian:periodic-scrub=disable` on tank-gen3 only after the timer is enabled and active, and never starts a scrub.
+Other pools keep Debian's monthly cron. See [tank-gen3 operations](operations/tank-gen3.md#起動とscrub).
 
 The pve1 `mergerfs_mount` role manages the `/mnt/shared` fstab row from `group_vars/pve.yml` before `nfs_exports`.
 Check mode compares the fstab fields and the running process arguments with the declaration.
