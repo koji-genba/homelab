@@ -218,19 +218,25 @@ zfs list -o name,mountpoint,mounted
 
 作成またはimportした**各poolの`zfs-import@<pool>.service`を必ず有効にする**。
 vmpoolも対象とし、保持したvmpoolをimportした場合にも同じ登録を行う。
-pool名のハイフンは`\x2d`へエスケープする必要があるため、`systemd-escape`でunit名を生成する。
+登録は[pve1 Ansible root](../../files/infrastructure/ansible/pve1/README.md)の`zfs_import` roleで行う。
+poolを手動でimportした後、管理端末で差分を確認してから反映する。
+
+```sh
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags zfs_import --check --diff'
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags zfs_import'
+```
+
+roleは[group_vars/pve.yml](../../files/infrastructure/ansible/pve1/group_vars/pve.yml)の`zfs_import_pools`を対象とし、
+importされていないpoolがあれば何も変更せずに止まる。反映後、pve1で次を確認する。
 
 ```bash
-for pool in vmpool tank-gen1 tank-gen2 tank-gen3 cache-pool; do
-  unit=$(systemd-escape --template=zfs-import@.service "$pool")
-  systemctl enable "$unit"
-done
 systemctl list-dependencies zfs-import.target
 ```
 
+pool名のハイフンは`\x2d`へエスケープする必要があるため、roleは`systemd-escape`でunit名を生成する。
 例えば`tank-gen1`のunit名は`zfs-import@tank\x2dgen1.service`となる。
-手で指定する場合は、`systemctl enable 'zfs-import@tank\x2dgen1.service'`のように単一引用符で囲む。
 既にimport済みのpoolに対して、この登録のためにunitをstartする必要はない。
+Ansibleを使えない場合は、pve1でpoolごとに`systemctl enable "$(systemd-escape --template=zfs-import@.service tank-gen1)"`を実行する。
 
 Proxmoxの個別unitは`zpool import -N -d /dev/disk/by-id -o cachefile=none`で読み込む。
 このimportは既定cacheもその時点で読み込み済みの対象pool一覧から再生成し、対象が0個なら
@@ -239,8 +245,8 @@ Linuxでは`/etc/zfs/zpool.cache`が0バイトになる。cache方式との混�
 `zfs-import-cache.service`は有効のまま残す。cacheが空ならスキップされるが、
 現行pve1ではudev settleを依存に引き込む役割もある。
 
-**新しいpoolを追加するときも、作成後に同じ登録を必須とする。** pool名を`systemd-escape`へ渡して
-個別unitを有効にし、`zfs-import.target`の依存一覧に追加されたことを確認する。
+**新しいpoolを追加するときも、作成後に同じ登録を必須とする。** group_vars/pve.ymlの`zfs_import_pools`へ
+poolを追加して上記のとおり反映し、`zfs-import.target`の依存一覧に追加されたことを確認する。
 次の計画再起動で自動importとdatasetのmountを[検証](#検証)し、追加作業の確認記録に残す。
 
 復旧時のdatasetとmountpointの契約は次のとおり。旧`tank-gen2/data/ai`と`tank-gen1/data/archive`は
@@ -810,8 +816,8 @@ VM初回構築・OS reboot・本番DR・Runner/NFSは実機未検証である。
 ## NUTとVM停止順の復元（未検証）
 
 ホストを作り直したら、USBのCPJ1200を接続し、管理端末からpve1専用Ansible rootを反映する。
-NUT、UPS停止に使うVM startup、pve-guestsのNFS順序、mergerfsのfstab行、mover、スナップショット、NFS exportを管理する。
-mergerfsの初回起動と`zfs-import@`は上記の復旧手順に従う。
+NUT、UPS停止に使うVM startup、pve-guestsのNFS順序、`zfs-import@`の有効化、mergerfsのfstab行、mover、スナップショット、NFS exportを管理する。
+poolのimportとmergerfsの初回起動は上記の復旧手順に従う。
 シークレット・known_hostsの準備、check→apply、UPSの読み取りと停止・復電試験は
 [UPS / NUT運用](ups-nut.md)に従う。pve1へage鍵を配置しない。
 

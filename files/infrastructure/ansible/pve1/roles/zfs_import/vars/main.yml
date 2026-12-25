@@ -1,0 +1,8 @@
+---
+zfs_import_missing_pools: "{{ zfs_import_pools | difference(zfs_import_imported.stdout_lines) }}"
+zfs_import_undeclared_pools: "{{ zfs_import_imported.stdout_lines | difference(zfs_import_pools) | sort }}"
+# systemd-escape separates the names with spaces; an escaped name never contains one.
+zfs_import_units: "{{ zfs_import_escaped.stdout.split() }}"
+zfs_import_undeclared_units: >-
+  {{ zfs_import_enabled.files | map(attribute='path') | map('basename')
+     | difference(zfs_import_units) | sort }}
