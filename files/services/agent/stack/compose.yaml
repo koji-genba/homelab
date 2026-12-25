@@ -346,8 +346,8 @@ services:
   hermes:
     # Built by .github/workflows/hermes-agent-image.yml (nousresearch/hermes-agent
     # v0.23.4 release base + the Hindsight Hermes integration 2.1.3 at 605f5a9).
-    # Pinned to the published v0.23.4-4 image digest (PR #332).
-    image: ghcr.io/koji-genba/homelab-hermes-agent@sha256:cc677aac89fc28c3be974327a8285229431558affb8584c32928f5def22d57c7
+    # Pinned to the published v0.23.4-5 image digest (PR #338).
+    image: ghcr.io/koji-genba/homelab-hermes-agent@sha256:44c86324320c91a213aeafe58a35f651f55a139c2f947728de06ee3442522fc4
     # The pinned upstream image has no CMD: without this it starts an
     # interactive CLI, hits EOF under Compose and restarts continuously.
     # Keep the s6 entrypoint and explicitly select its gateway service.
@@ -442,7 +442,7 @@ services:
     # Reuses the self-built Hermes image: it already ships the OpenSSH client and
     # is digest-pinned, so no separate (and unpinnable-by-digest-content) apk
     # install is needed.
-    image: ghcr.io/koji-genba/homelab-hermes-agent@sha256:cc677aac89fc28c3be974327a8285229431558affb8584c32928f5def22d57c7
+    image: ghcr.io/koji-genba/homelab-hermes-agent@sha256:44c86324320c91a213aeafe58a35f651f55a139c2f947728de06ee3442522fc4
     restart: unless-stopped
     # Tiny: one ssh process holding a port forward.
     mem_limit: 128m
