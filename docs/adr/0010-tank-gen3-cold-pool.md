@@ -58,3 +58,9 @@ tank-gen1は`tank-gen1/data`だけが残るデータの無いpoolで、archive�
 同日、pve1・Apps・両DGXへ反映済み。dataset・export、Appsのmount・guard・Samba、
 両DGXのmountと書き込み、WindowsのSMB作成・読み取り・削除を確認した。残る確認事項は下記運用手順に記録する。
 詳細と反映順序・障害時の切り離しは[scratch運用](../operations/scratch-storage.md)を正とする。
+
+## 2026-12-26 補足: 自動snapshotをsanoidへ
+
+archiveの自動snapshotの取得と削除を[ADR-0020](0020-sanoid-snapshots.md)でsanoidへ移すと決めた。
+書き込み可とする決定と世代数（日14・週8・月12）は変えない。`@verified-20261031`は自動削除の対象外のまま残す。
+対象・時刻は[ZFSスナップショット運用](../operations/zfs-snapshots.md)を正とする。

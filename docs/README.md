@@ -36,10 +36,11 @@
 
 ## ストレージ・性能
 
-- [tank-gen3運用](operations/tank-gen3.md): ai・archive mirrorのプロパティ、監視、scrubとarchiveの書き込み可・自動snapshot運用。
+- [tank-gen3運用](operations/tank-gen3.md): ai・archive mirrorのプロパティ、監視、scrubとarchiveの書き込み可の運用。
 - [Hermes共有運用](operations/hermes-share.md): SMB と Runner NFS の受け渡し。2026-11-05反映済み。ai export の絞り込み、mount・guard・隔離・SMB・Hermesの確認結果、未検証事項と切り離し。[ADR-0014](adr/0014-hermes-share-nfs.md)。
 - [scratch運用](operations/scratch-storage.md): tank-gen1の消えてもよい作業領域。2026-11-05にpve1・Apps・両DGXへ反映済み。mount・guard・DGX書き込み・WindowsのSMB作成/読み取り/削除を確認し、残る確認事項も記録。
-- [Tiered Storage](operations/tiered-storage.md): mergerfsのSSD書き込み層、moverとZFS snapshotの運用。
+- [Tiered Storage](operations/tiered-storage.md): mergerfsのSSD書き込み層とmoverの運用。
+- [ZFSスナップショット運用](operations/zfs-snapshots.md): sanoidの対象・世代、確認、復元、通知と切り替えの記録。
 - [SMB転送速度トラブルシューティング](operations/smb-performance-troubleshooting.md): Tailscale経路とcache-poolのTRIMに関する調査記録。
 
 ## ネットワーク
@@ -56,7 +57,7 @@
 | 文書 | 内容 |
 | --- | --- |
 | [runtime secrets](../files/infrastructure/secrets/README.md) | SOPS/age bundle、keyの形式とsecret編集・反映 |
-| [pve1 Ansible](../files/infrastructure/ansible/pve1/README.md) | NUT・VM startup・pve-guestsのNFS順序・週次vzdump・NFS exportを管理するhost root、check/applyと管理境界 |
+| [pve1 Ansible](../files/infrastructure/ansible/pve1/README.md) | NUT・VM startup・pve-guestsのNFS順序・週次vzdump・ZFSスナップショット・NFS exportを管理するhost root、check/applyと管理境界 |
 | [Ansible secrets role](../files/infrastructure/ansible/apps/roles/secrets/README.md) | 管理端末での復号とruntime secretの生成・転送 |
 | [Apps VM Terraform](../files/infrastructure/terraform/apps-vm/README.md) | Debian 13 VMとcloud-init、credentialとplan/applyの前提 |
 | [Tailscale gateway Terraform](../files/infrastructure/terraform/tailscale-gateway/README.md) | gateway VMの構築と手動登録 |

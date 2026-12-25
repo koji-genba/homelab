@@ -1,0 +1,11 @@
+[Unit]
+Description=Check ZFS snapshot age and pool health, and report problems to Discord
+Documentation=man:sanoid(8) man:zpool-status(8)
+# Let a snapshot run started in the same minute finish first.
+After=network-online.target sanoid.service sanoid-prune.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-snapshot-check
+TimeoutStartSec=10min

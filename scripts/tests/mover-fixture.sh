@@ -10,9 +10,10 @@ cat > "$fixture/bin/mountpoint" <<'EOF'
 #!/bin/sh
 exit 0
 EOF
+# Snapshots belong to sanoid; the mover must not call zfs.
 cat > "$fixture/bin/zfs" <<'EOF'
 #!/bin/sh
-exit 0
+echo "$*" >> "$MOVER_TEST_ZFS_CALLS"
 EOF
 cat > "$fixture/bin/stat" <<'EOF'
 #!/bin/sh
@@ -38,6 +39,7 @@ src_owner=$(stat -c '%u:%g' "$fixture/src/a/b/file with spaces")
 run_mover() {
     PATH="$fixture/bin:$PATH" SRC="$fixture/src" DST="$fixture/dst" \
         SETTLE_MINUTES=0 MOVER_LOGFILE="$fixture/mover.log" MOVER_LOCKFILE="$fixture/mover.lock" \
+        MOVER_TEST_ZFS_CALLS="$fixture/zfs-calls" \
         MOVER_TEST_DST="$fixture/dst" "$repo_root/files/infrastructure/storage/mover.sh"
 }
 
@@ -58,6 +60,7 @@ fi
 test -f "$fixture/src/a/b/mismatch"
 test ! -e "$fixture/dst/a/b/mismatch"
 grep -q 'FAILED (owner mismatch): a/b/mismatch' "$fixture/mover.log"
-grep -q 'snapshot skipped due to errors' "$fixture/mover.log"
+grep -q 'done (errors=1)' "$fixture/mover.log"
+test ! -e "$fixture/zfs-calls"
 
 echo 'mover fixture: ok'

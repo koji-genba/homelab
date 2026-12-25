@@ -2,7 +2,7 @@
 - name: Find the installed storage job commands
   ansible.builtin.command:
     argv: [/bin/sh, -c, 'command -v "$1"', sh, "{{ item }}"]
-  loop: [rsync, flock, logrotate, crontab, zfs]
+  loop: [rsync, flock, logrotate, crontab]
   register: storage_jobs_commands
   check_mode: false
   changed_when: false
@@ -122,6 +122,13 @@
     owner: root
     group: root
     mode: '0644'
+
+# sanoid replaced archive-snapshot (#185). Its cron entry is already gone here.
+- name: Remove the retired archive-snapshot files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ storage_jobs_retired_files }}"
 
 - name: Report the exact lines check mode would remove from root's crontab
   ansible.builtin.debug:

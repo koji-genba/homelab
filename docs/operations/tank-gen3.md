@@ -15,7 +15,7 @@
 | poolのdataset既定値 | `compression=lz4`、`atime=off`、`xattr=sa`、`dnodesize=legacy` |
 | mountpoint | `/mnt/tank-gen3`、用途別は`/mnt/tank-gen3/data/<用途>` |
 | `data/ai` | `recordsize=1M`、通常のsnapshot取得対象外 |
-| `data/archive` | `recordsize=1M`、`readonly=off`（書き込み可）、毎日04:30に自動snapshot（日14・週8・月12） |
+| `data/archive` | `recordsize=1M`、`readonly=off`（書き込み可）、[自動snapshot](#archiveの自動snapshot)の対象 |
 
 CMRの製品で、HAMR採用の可能性は高いが、当該型番・FWのメーカーによる直接の明記は未確認。
 HAMR採用を断定して保守方針を変えない。導入前のSMART long test合格を必須にする。
@@ -166,25 +166,11 @@ DGX 2台とApps VMからも参照されていないことを確認した。
 ## archiveの自動snapshot
 
 archiveは通常も`readonly=off`とし、Sambaから書き込み可能にする。
-誤削除・誤上書き・ランサムウェアに備え、pve1の`/etc/cron.d/homelab-storage`から毎日04:30（ホストのローカル時刻）にrootで
-[`archive-snapshot.sh`](../../files/infrastructure/storage/archive-snapshot.sh)を実行する。
-変更のない日も`@daily-YYYYMMDD`を取得し、14世代を保持する。
-毎月1日は`@monthly-YYYYMMDD`（12世代）、月初以外の月曜は`@weekly-YYYYMMDD`（8世代）も取得する。
-月次を週次より優先する規則はmoverと同じ。dailyは毎日取得し、moverの日付形式`YYYY-MM-DD`とは異なる。
-同日の同名snapshotが既存なら再作成しない。対象datasetが存在しない・未mountならエラーで停止する。
+誤削除・誤上書き・ランサムウェアに備え、sanoidで自動snapshotを取る。
+対象・時刻・世代・確認・復元は[ZFSスナップショット運用](zfs-snapshots.md)を参照する。
+同じpool上の世代保持であり、別媒体backupの代わりではない。
 
 2026-11-04に`@to-gen3-1`・`@to-gen3-2`を削除し、初期記録は`@verified-20261031`だけを保持する。
-保持の見直しは[issue #185](https://github.com/koji-genba/homelab/issues/185)で扱う。
-自動削除は対象dataset直下の`daily-`・`weekly-`・`monthly-`に8桁日付を付けた名前だけに限定する。
-`@verified-20261031`やその他の手動snapshot、子datasetは削除対象外。
-新しいsnapshotの取得に失敗した場合は削除しない。同じpool上の世代保持であり、別媒体backupの代わりではない。
+これを含む手動snapshotは自動削除の対象にならない。
 
 2026-11-04に、2026-10-31のarchive snapshot導入時のroot crontabのbackupを削除した。
-script・logrotate・cronの配置はpve1 Ansibleの`storage_jobs` roleで管理する。
-変更時はrepoを編集してPRでレビューし、[storage jobsのAnsible反映手順](tiered-storage.md#storage-jobsのansible反映手順)
-に従ってcheck/diffと反映を行う。mover（05:00）とは開始時刻をずらし、ログはscript内部で出力する。
-
-手動確認は`/usr/local/bin/archive-snapshot.sh`を1回実行し、当日の日次と該当する週次・月次を
-`zfs list -t snapshot -s creation tank-gen3/data/archive`で確認する。
-`flock`でcronとの二重起動を防ぐ。ログは`/var/log/archive-snapshot.log`、lockは`/var/run/archive-snapshot.lock`。
-logrotateはmoverと同じく週次・8世代・圧縮とする。

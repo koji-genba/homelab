@@ -36,7 +36,7 @@ pve1の`/etc/exports`の正本は、[pve1 Ansible rootのgroup_vars/pve.yml](../
 
 `ai`と`archive`には明示的な`fsid`を追加しない。marker名・値は移行前と同じで、
 `archive` markerは`0:0` / `0644`を保持する。archive exportとApps mountのrw契約は維持し、
-datasetも`readonly=off`（書き込み可）とし、毎日04:30の自動snapshotで世代を保持する。
+datasetも`readonly=off`（書き込み可）とし、[自動snapshot](zfs-snapshots.md)で世代を保持する。
 
 ## Apps VMの利用path
 
@@ -250,9 +250,9 @@ hermes の追加時に `/mnt/tank-gen1/data/hermes/.homelab-export` を値 `herm
 scratchのmarkerはsnapshot/backupに含めず、喪失時はREADME・dataset・exportとともに作り直す。
 
 markerはApps VMの未mount directoryには絶対に作らない。NFS server local consoleで対象datasetとpathを
-確認して作成し、scratch・hermes以外は各datasetのsnapshot/backup方針に従う。`archive`は毎日04:30の自動snapshot対象である。
-`apps`には自動snapshotがない。旧datasetのPhase 5直前snapshotは2026-11-04に了承を得て削除した。
-#190では改名直前に手動snapshotを取得する。現行の取得方針は[issue #185](https://github.com/koji-genba/homelab/issues/185)で扱う。
+確認して作成し、scratch・hermes以外は各datasetのsnapshot/backup方針に従う。`shared`・`archive`・`apps`は
+[自動snapshot](zfs-snapshots.md)の対象である（`apps`は2026-12-26から）。旧datasetのPhase 5直前snapshotは2026-11-04に了承を得て削除した。
+#190では改名直前に手動snapshotを取得する。
 
 ## Ansible反映手順
 

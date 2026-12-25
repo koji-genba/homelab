@@ -1,0 +1,176 @@
+---
+- name: Read whether each snapshot dataset is mounted
+  ansible.builtin.command:
+    argv: [zfs, get, -H, -o, value, mounted, "{{ item }}"]
+  loop: "{{ zfs_snapshots_datasets }}"
+  register: zfs_snapshots_mounted
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Require mounted snapshot datasets
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - item.rc == 0
+      - item.stdout == 'yes'
+    fail_msg: "Dataset {{ item.item }} does not exist or is not mounted. {{ item.stderr }}"
+  loop: "{{ zfs_snapshots_mounted.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# The nut role deploys this file. Its contents are never read here.
+- name: Find the shared Discord webhook file
+  ansible.builtin.stat:
+    path: /etc/nut/discord-webhook
+    get_checksum: false
+    get_mime: false
+  register: zfs_snapshots_webhook
+
+- name: Require the shared Discord webhook file
+  ansible.builtin.assert:
+    quiet: true
+    that: zfs_snapshots_webhook.stat.exists
+    fail_msg: >-
+      /etc/nut/discord-webhook is missing. On a new host, first apply with
+      --skip-tags zfs_snapshots so that the nut role installs it.
+
+- name: List snapshots of the managed datasets
+  ansible.builtin.command:
+    argv: [zfs, list, -H, -t, snapshot, -d, '1', -o, name, "{{ item }}"]
+  loop: "{{ zfs_snapshots_datasets }}"
+  register: zfs_snapshots_existing
+  check_mode: false
+  changed_when: false
+
+- name: Select snapshots still using the names from before sanoid
+  ansible.builtin.set_fact:
+    zfs_snapshots_legacy: >-
+      {{ zfs_snapshots_existing.results | map(attribute='stdout_lines') | flatten
+         | select('search', zfs_snapshots_legacy_name) | list }}
+
+- name: Warn about old snapshot names in check mode
+  ansible.builtin.debug:
+    msg:
+      - WARNING. Rename these to sanoid's names before applying. The apply stops while they remain.
+      - "{{ zfs_snapshots_legacy }}"
+  when:
+    - ansible_check_mode
+    - zfs_snapshots_legacy | length > 0
+
+# sanoid would neither count nor prune these, and would start new generations.
+- name: Require old snapshots to be renamed before sanoid starts
+  ansible.builtin.assert:
+    quiet: true
+    that: zfs_snapshots_legacy | length == 0
+    fail_msg: >-
+      Rename the old snapshots to sanoid's names first, then apply again
+      (docs/operations/zfs-snapshots.md). Nothing was changed by this role, and
+      any old snapshot jobs are still running. Remaining: {{ zfs_snapshots_legacy | join(', ') }}
+  when: not ansible_check_mode
+
+# The package starts sanoid.timer, but its units skip while sanoid.conf is absent.
+- name: Install Debian's sanoid package
+  ansible.builtin.apt:
+    name: sanoid
+    state: present
+    install_recommends: false
+
+- name: Install the Discord sender and the snapshot check
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/sbin/{{ item }}"
+    owner: root
+    group: root
+    mode: '0755'
+  loop: [homelab-discord-send, homelab-snapshot-check]
+
+# On the first --check these are only simulated, so later tasks would fail.
+- name: Find an existing sanoid deployment
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/sbin/sanoid
+    - /etc/sanoid/sanoid.conf
+    - /etc/systemd/system/homelab-snapshot-check.timer
+  register: zfs_snapshots_deployment
+
+- name: Install the snapshot check units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop: [homelab-snapshot-check.service, homelab-snapshot-check.timer]
+  notify: Reload systemd for ZFS snapshots
+
+- name: Configure sanoid
+  when: not ansible_check_mode or zfs_snapshots_deployment.results | map(attribute='stat.exists') is all
+  block:
+    - name: Create the sanoid configuration and drop-in directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      loop:
+        - /etc/sanoid
+        - /etc/systemd/system/sanoid.service.d
+        - /etc/systemd/system/sanoid-prune.service.d
+
+    - name: Run sanoid in Japan time
+      ansible.builtin.copy:
+        src: 50-homelab-timezone.conf
+        dest: "/etc/systemd/system/{{ item }}.d/50-homelab-timezone.conf"
+        owner: root
+        group: root
+        mode: '0644'
+      loop: [sanoid.service, sanoid-prune.service]
+      notify: Reload systemd for ZFS snapshots
+
+    - name: Load the timezone before sanoid.conf lets sanoid run
+      ansible.builtin.meta: flush_handlers
+
+    - name: Read the effective sanoid environment
+      ansible.builtin.command:
+        argv: [systemctl, show, "{{ item }}", --property=Environment, --value]
+      loop: [sanoid.service, sanoid-prune.service]
+      register: zfs_snapshots_environment
+      check_mode: false
+      changed_when: false
+
+    - name: Require Japan time before sanoid can run
+      ansible.builtin.assert:
+        quiet: true
+        that: "'TZ=Asia/Tokyo' in item.stdout.split()"
+        fail_msg: "{{ item.item }} does not run with TZ=Asia/Tokyo. Check its drop-ins."
+      loop: "{{ zfs_snapshots_environment.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: not ansible_check_mode
+
+    # sanoid starts taking and pruning snapshots at the next quarter hour.
+    - name: Install the sanoid configuration
+      ansible.builtin.template:
+        src: sanoid.conf.j2
+        dest: /etc/sanoid/sanoid.conf
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Enable the snapshot and check timers
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop: [sanoid.timer, homelab-snapshot-check.timer]
+
+- name: Show the configuration the first apply would install
+  ansible.builtin.debug:
+    msg: "{{ lookup('ansible.builtin.template', 'sanoid.conf.j2').splitlines() }}"
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - zfs_snapshots_deployment.results | map(attribute='stat.exists') is not all

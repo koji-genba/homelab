@@ -1,10 +1,10 @@
 # pve1 Ansible root
 
-**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、mergerfsのfstab行、mover・archive-snapshot、NFS export、AutheliaでログインするOpenID realmを管理する**。
+**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、mergerfsのfstab行、mover、ZFSスナップショット、NFS export、AutheliaでログインするOpenID realmを管理する**。
 ZFS poolとdataset・`zfs-import@`は個別の運用手順に従う。
 Apps / Agent / gateway / ElastiFlow の root とは独立し、reconcile からは実行しない。
 対象は `root@192.168.10.11`。sudo は使わず、追加パッケージは Debian の
-`nut-server` / `nut-client`（必須依存を含む）だけ。python3、curl、logger は既存のものを使う。
+`nut-server` / `nut-client` と `sanoid`（必須依存を含む）だけ。python3、curl、logger は既存のものを使う。
 
 管理端末の SSH agent と、事前に別経路で fingerprint を照合した known_hosts を使う。
 Makefile が known_hosts を read-only mount し、`host_key_checking = true` で照合する。
@@ -72,12 +72,20 @@ fstab行を変更したときだけバックアップとdaemon-reloadを行う�
 [Tiered Storageの保守手順](../../../../docs/operations/tiered-storage.md#etcfstabmergerfsマウント)で再マウントする。
 `--tags mergerfs`に絞るとNUTの復号は走らない。
 
-`storage_jobs` roleは`files/infrastructure/storage/`からmover・archive-snapshotのscriptとlogrotate設定を配置する。
+`storage_jobs` roleは`files/infrastructure/storage/`からmoverのscriptとlogrotate設定を配置し、廃止したarchive-snapshotのファイルを削除する。
 配置ファイルの旧版はrepoの履歴から参照できるため、ファイルのbackupは作成しない。
 [group_vars/pve.yml](group_vars/pve.yml)のスケジュールから`/etc/cron.d/homelab-storage`を生成し、
 配置後にrootのcrontabから完全一致する旧行だけを削除する。check modeでは差分・削除予定の旧行を表示し、
 logrotateは配置済みの設定を`--debug`で検証する。`--tags storage_jobs`に絞るとNUTの復号は走らない。
 操作手順は[Tiered Storage](../../../../docs/operations/tiered-storage.md#storage-jobsのansible反映手順)を参照する。
+
+`zfs_snapshots` roleは[group_vars/pve.yml](group_vars/pve.yml)の対象と世代からsanoidを設定し、
+毎日08:00の確認とDiscord通知を置く（2026-12-26に反映済み）。対象のmountと、`nut` roleが置く`/etc/nut/discord-webhook`の存在を
+先に検査する（中身は読まない）。以前の形式の名前が残っていると、導入前に止まる。check modeでは警告だけを出す。
+止まっても以前のジョブが残るよう、`storage_jobs`より前に置く。
+sanoidは設定ファイルが無い間は動かないため、timezoneのdrop-inを読み込ませてから設定ファイルを置く。
+未導入のcheckでは、置く予定の設定を表示する。`--tags zfs_snapshots`に絞るとNUTの復号は走らない。
+運用と切り替えの記録は[ZFSスナップショット運用](../../../../docs/operations/zfs-snapshots.md)に従う。
 
 `nfs_exports` roleは[group_vars/pve.yml](group_vars/pve.yml)を正本として`/etc/exports`を管理する。
 既存の`findmnt`と`exportfs`を使う。check modeでも各pathのmount sourceとfstypeを照合し、

@@ -10,14 +10,14 @@ pve1上のtank-gen2に対してSSDライトキャッシュ層をmergerfsで構�
             /mnt/cache-sata  (cache-pool: KIOXIA EXCERIA ×2 mirror)
                 ↓ 毎朝5時 mover.sh (cmin+30でsettle判定)
             /mnt/tank-gen2/data/shared  (Toshiba N300 ×2 mirror, 20TB)
-                ↓ mover完了後にZFS snapshot
+                ↓ 毎日05:30にZFS snapshot（sanoid）
 
 読み込み  → /mnt/shared から透過的にアクセス（SSD・HDD問わず）
             tank-gen2のread cache → M8VC L2ARC (476GB)
 
 tank-gen3 (Seagate BarraCuda 24TB ×2 mirror)
   ├─ data/ai       → DGX / Apps（SSDキャッシュ・mover対象外）
-  └─ data/archive  → Apps Samba（書き込み可、毎日04:30に自動snapshot）
+  └─ data/archive  → Apps Samba（書き込み可、毎日05:30に自動snapshot）
 tank-gen1/data/scratch → DGX / Apps Samba（消失許容、quota 3T、snapshot無し）
   ※ 2026-11-05反映・確認済み
 tank-gen1/data/hermes → Runner / Apps Samba（受け渡し、quota 2T、snapshot/backup無し、2026-11-05反映・共有利用確認済み）
@@ -61,10 +61,10 @@ LSI SAS2008 HBA経由ではTRIMが通らない。SAS2008はRZAT/DRATビットを
 **nightly（毎朝5時）**
 cache-poolの容量に対して日次書き込みが満杯になることはないため、随時moveではなくnightly実行。SSDが埋まったとしてもmergerfsのフォールバックで機能継続する。
 
-**ZFS snapshotはmover完了後**
-moverスクリプトの末尾で、settle条件を満たして移動できたHDD側の状態をsnapshotする。
+**ZFS snapshotはmoverと独立**
+sanoidが毎日05:30に、moverの成否に関係なくHDD側の状態をsnapshotする。
 最近変更されたファイルや転送中の変更でSKIPされたファイルはSSDに残りうるため、SSD上の残存データは含まれない。
-転送失敗やowner mismatchのerrorsがあればsnapshotを見送る。
+対象・世代は[ZFSスナップショット運用](zfs-snapshots.md)を参照する。
 
 **/mnt/tank-gen2/data/sharedのNFS exportも残す**
 mergerfsを通さない直接経路として維持。大事なデータのコピーやパフォーマンス比較用。
@@ -163,8 +163,10 @@ make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags storage_jobs'
 make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags storage_jobs --check --diff'
 ```
 
-`/etc/cron.d/homelab-storage`でpve1のローカル時刻04:30にarchive-snapshot、05:00にmoverをrootで実行する。
-両ジョブとも移行前と同じcronの既定環境を使う。初回checkではrootのcrontabから削除予定の旧行を確認する。
+`/etc/cron.d/homelab-storage`でpve1のローカル時刻05:00にmoverをrootで実行する。
+移行前と同じcronの既定環境を使う。初回checkではrootのcrontabから削除予定の旧行を確認する。
+廃止したarchive-snapshotのscriptとlogrotate設定は、このroleが削除する。
+snapshotの反映は[別のtag](zfs-snapshots.md#対象や世代の変更)で行う。
 反映ではcron.dのファイルを配置してから完全一致する旧行だけを削除する。
 別表記の参照があれば処理が止まるので、`crontab -l`で調べる。再確認では`changed=0`を確認する。
 
@@ -183,7 +185,7 @@ lockfileで二重起動を防止しているので、cronと手動が被って�
 
 移動時はファイルと親ディレクトリの所有者・modeをSSD側から引き継ぐ。
 ファイルの数値UID/GIDが移動先と一致しない場合は元ファイルを残し、
-`/var/log/mover.log`に`FAILED (owner mismatch)`を記録してsnapshotを見送る。
+`/var/log/mover.log`に`FAILED (owner mismatch)`を記録して終了コード1で終わる。
 修正後の確認には、SSD側に小さなテストファイルと専用ディレクトリを作り、
 `stat -c '%u:%g %a %n'`でそれぞれの属性を記録してから手動実行し、HDD側と比較する。
 手動実行はsettle条件を満たすファイルをすべて対象にするため、書き込み停止中に行う。
@@ -202,37 +204,12 @@ modeやmtimeは元のSSDディレクトリが削除されていると復元元�
 
 ## ZFS snapshotポリシー
 
-moverの対象: `tank-gen2/data/shared`のみ（スクリプトの`DATASET`で指定し自動取得）。
-この自動取得には`cache-pool`上の残存ファイル、`ai`、`archive`、`apps`、`scratch`、`hermes`（2026-11-05追加済み）、VM内named volumeは含まれない。
-`archive`は別の`archive-snapshot.sh`で毎日04:30に自動取得する（後述）。
-`tank-gen2/data/apps`には自動snapshotがない。[#190の改名手順](nfs-export.md#issue-190)で取得する
-移行前snapshotは、検証完了後も移行日から最低14日間保持する。
-取得方針の統一は[issue #185](https://github.com/koji-genba/homelab/issues/185)で扱う。
+対象・世代・確認・復元・手動snapshotは[ZFSスナップショット運用](zfs-snapshots.md)にまとめた。
+`shared`のsnapshotに`cache-pool`上の残存ファイルは含まれない。
 snapshotは同じdataset上の世代保持であり、backupと同義ではない。SSDに残るファイルの復旧方針と、
-pool喪失に備える別媒体へのbackupは別に確認する。保持世代の正は各スクリプトのprune処理である。
+pool喪失に備える別媒体へのbackupは別に確認する。
 
-| 種別 | タイミング | 保持世代 |
-|---|---|---|
-| 日次 | 毎日（月次・週次以外） | 14世代 |
-| 週次 | 月曜 | 8世代 |
-| 月次 | 毎月1日 | 12世代 |
-
-archiveは書き込み可能な`tank-gen3/data/archive`を対象に、毎日`daily-YYYYMMDD`を14世代、
-毎月1日に`monthly-YYYYMMDD`を12世代、月初以外の月曜に`weekly-YYYYMMDD`を8世代保持する。
-moverは上表どおり1日1種類だが、archiveは日次を毎日取り、日付もハイフンなしにする。
-変更のない日も取得する。同日の既存snapshotは維持し、未mount・dataset不在ならエラーで停止する。
-自動削除は対象dataset直下の3種類の接頭辞と8桁日付に一致する名前のみ。
-2026-11-04にarchiveの`@to-gen3-1`・`@to-gen3-2`を削除し、初期記録は`@verified-20261031`だけを保持する。
-これは自動削除の対象外のままとし、保持の見直しは#185で扱う。
-配置・cron・logrotateは[storage jobsのAnsible反映手順](#storage-jobsのansible反映手順)に従う。
-ログは`/var/log/archive-snapshot.log`、logrotateの配置先は`/etc/logrotate.d/archive-snapshot.logrotate`。
-手動確認は[tank-gen3運用](tank-gen3.md#archiveの自動snapshot)を参照する。
-
-手動snapshot（大量書き込み前後など）はautoprune対象外なので個別にdestroyすること:
-```bash
-zfs snapshot tank-gen2/data/shared@pre-migration-YYYYMMDD
-zfs destroy tank-gen2/data/shared@pre-migration-YYYYMMDD
-```
+### 削除の記録
 
 2026-11-04 23:57に、了承を得て`tank-gen2/data/shared@migrate`（2025-12-13作成、6.77G）を削除した。
 旧tank（現在のtank-gen1）からtank-gen2への移行時に、送信元で取得して同日にreceiveした記録だった。
@@ -242,4 +219,6 @@ zfs destroy tank-gen2/data/shared@pre-migration-YYYYMMDD
 これは撤去時に削除したPVC directory 8件を戻せる最後のsnapshotで、現在は復旧に使えない。
 削除後に残すものの現存と全poolのhealthyを確認した。
 
-moverのログは`/var/log/mover.log`、logrotateの配置先は`/etc/logrotate.d/mover.logrotate`。
+### moverのログ
+
+ログは`/var/log/mover.log`、logrotateの配置先は`/etc/logrotate.d/mover.logrotate`。
