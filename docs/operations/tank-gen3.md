@@ -28,44 +28,30 @@ pve1 Ansibleの`zfs_import` roleで行う（[手順](proxmox-host-recovery.md#�
 既にimport済みのpoolにunitをstartしない。
 全5 poolの個別importを揃え、次の計画再起動でimport → dataset mount → NFSの順とclient復帰を確認する。
 
-Debianの既定scrubからこのpoolだけを外す。
+Debianの既定scrubからこのpoolだけを外し、四半期のtimerで実行する。
+設定はpve1 Ansible rootの`zfs_scrub` roleで行う。unitは
+[tank-gen3-scrub.service](../../files/infrastructure/ansible/pve1/roles/zfs_scrub/files/tank-gen3-scrub.service)と
+[tank-gen3-scrub.timer](../../files/infrastructure/ansible/pve1/roles/zfs_scrub/files/tank-gen3-scrub.timer)。
+poolをimportした後、管理端末で差分を確認してから反映する。
 
 ```sh
-zfs set org.debian:periodic-scrub=disable tank-gen3
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags zfs_scrub --check --diff'
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags zfs_scrub'
 ```
 
-`/etc/systemd/system/tank-gen3-scrub.service`:
-
-```ini
-[Unit]
-Description=Quarterly scrub of tank-gen3
-After=zfs-import.target
-[Service]
-Type=oneshot
-ExecStart=/usr/sbin/zpool scrub tank-gen3
-```
-
-`/etc/systemd/system/tank-gen3-scrub.timer`:
-
-```ini
-[Unit]
-Description=Quarterly tank-gen3 scrub
-[Timer]
-OnCalendar=*-01,04,07,10-01 03:30:00
-Persistent=false
-Unit=tank-gen3-scrub.service
-[Install]
-WantedBy=timers.target
-```
+roleはunitを置いてtimerを有効化・起動し、有効で稼働中であることを確かめた後にだけ
+`org.debian:periodic-scrub=disable`を設定する。timerがないままこのpropertyを設定すると、
+tank-gen3はどこからもscrubされなくなるためである。scrubそのものは開始しない。
 
 ホストのローカル時刻で1・4・7・10月の1日03:30に開始し、第2日曜の既存pool scrubと重ねない。
 `Persistent=false`で停止期間分の起動直後の追いつき実行を避ける。予定日に停止していた場合は
 他poolのscrub・long testと重ならない保守枠で手動実行し、完了とエラー数を記録する。
 他の仕組みでtank-gen3の月次timerが有効なら停止・無効化し、二重実行を防ぐ。
 
+反映後、pve1で確認する。
+
 ```sh
-systemctl daemon-reload
-systemctl enable --now tank-gen3-scrub.timer
+zfs get org.debian:periodic-scrub tank-gen3
 systemctl list-timers --all '*scrub*'
 zpool status tank-gen3
 ```

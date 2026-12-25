@@ -1,0 +1,8 @@
+[Unit]
+Description=Quarterly tank-gen3 scrub
+[Timer]
+OnCalendar=*-01,04,07,10-01 03:30:00
+Persistent=false
+Unit=tank-gen3-scrub.service
+[Install]
+WantedBy=timers.target

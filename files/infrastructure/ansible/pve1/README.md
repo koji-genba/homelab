@@ -1,6 +1,6 @@
 # pve1 Ansible root
 
-**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、`zfs-import@`の有効化、mergerfsのfstab行、mover、ZFSスナップショット、NFS export、AutheliaでログインするOpenID realmを管理する**。
+**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、`zfs-import@`の有効化、tank-gen3の四半期scrub、mergerfsのfstab行、mover、ZFSスナップショット、NFS export、AutheliaでログインするOpenID realmを管理する**。
 ZFS poolとdatasetの作成とpoolのimportは手動で、個別の運用手順に従う。
 Apps / Agent / gateway / ElastiFlow の root とは独立し、reconcile からは実行しない。
 対象は `root@192.168.10.11`。sudo は使わず、追加パッケージは Debian の
@@ -70,6 +70,11 @@ storageは`is_mountpoint`でmountがないときにofflineになる。jobはVM 1
 宣言したpoolがimportされていなければ何も変更せずに止まる。poolのimportとunitの起動はしない。
 宣言にないpoolや`zfs-import@`のunitは警告するだけで、無効にしない。`--tags zfs_import`に絞るとNUTの復号は走らない。
 手順は[データpoolのimportとmergerfs](../../../../docs/operations/proxmox-host-recovery.md#データpoolのimportとmergerfs)に従う。
+
+`zfs_scrub` roleはtank-gen3の四半期scrubのserviceとtimerを置き、timerが有効で稼働中であることを確かめた後に
+`org.debian:periodic-scrub=disable`を設定する。scrubは開始しない。他のpoolはDebianの月次scrubのまま。
+`--tags zfs_scrub`に絞るとNUTの復号は走らない。
+手順は[tank-gen3運用](../../../../docs/operations/tank-gen3.md#起動とscrub)に従う。
 
 `mergerfs_mount` roleは[group_vars/pve.yml](group_vars/pve.yml)を正本として`/etc/fstab`の`/mnt/shared`行を管理する。
 `--tags mergerfs --check --diff`でbranchとunionのmount、fstab行、稼働中のmergerfs引数を照合する。
