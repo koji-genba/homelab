@@ -694,7 +694,7 @@ make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags pve_notifications'
 同日にpve1へ反映し、再適用はchanged=0だった。ZEDとvzdumpの実際の通知はまだ起きていないため未確認である。
 postfixに残っていた2通（バックアップ成功の通知の不達報告）は削除した。
 
-smartdは、1台だけを`-M test`で書いた一時設定を1回実行する。`-s -`と`-A -`は常駐中のsmartdの状態ファイルへ書かないための指定である。
+smartdは、1台だけを`-M test`で書いた一時設定を1回実行する。`-s -`と`-A -`は常駐中のsmartdの状態と属性ログのファイルへ書かないための指定で、JSONの状態ファイルは更新される。
 常駐中のsmartdと`/etc/smartd.conf`は変更しない。
 
 ```sh
