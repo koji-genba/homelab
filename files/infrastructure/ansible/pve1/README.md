@@ -1,6 +1,6 @@
 # pve1 Ansible root
 
-**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、`zfs-import@`の有効化、tank-gen3の四半期scrub、mergerfsのfstab行、mover、ZFSスナップショット、NFS export、AutheliaでログインするOpenID realmを管理する**。
+**NUT、UPS停止に使うVM startup、pve-guestsとNFSの順序、Apps VMの週次vzdump、`zfs-import@`の有効化、tank-gen3の四半期scrub、mergerfsのfstab行、mover、ZFSスナップショット、NFS export、障害通知のDiscord送信先、smartdの設定、AutheliaでログインするOpenID realmを管理する**。
 ZFS poolとdatasetの作成とpoolのimportは手動で、個別の運用手順に従う。
 Apps / Agent / gateway / ElastiFlow の root とは独立し、reconcile からは実行しない。
 対象は `root@192.168.10.11`。sudo は使わず、追加パッケージは Debian の
@@ -102,6 +102,17 @@ sanoidは設定ファイルが無い間は動かないため、timezoneのdrop-i
 ファイル差分と有効なexport（path・client・option）の差分を表示する。反映時は変更前のファイルを保存し、
 ファイル変更または有効なexportの差分があればreloadして再照合する。
 `--tags nfs_exports`に絞るとNUTの復号は走らない。変更・復旧は[NFS exportの反映手順](../../../../docs/operations/nfs-export.md#ansible反映手順)に従う。
+
+`pve_notifications` roleはPVEの通知にDiscordのwebhook target `discord`を置き、`default-matcher`の宛先を
+メールから差し替える。severityが`info`の通知は送らない。webhook URLは`nut` roleが置く`/etc/nut/discord-webhook`を
+pve1上のhelperが読むため、Ansibleには渡らず出力にも出ない。`nut`より後に置く。
+`--tags pve_notifications`に絞るとSOPSの復号は走らない。
+経路と試験は[pve1運用手順](../../../../docs/operations/proxmox-host-recovery.md#障害通知)に従う。
+
+`smartd` roleは[group_vars/pve.yml](group_vars/pve.yml)から`/etc/smartd.conf`を生成する。記載diskの`/dev/disk/by-id`が
+無ければ変更せずに止まる。smartdには構文だけを検査する方法がないため事前の検証はせず、旧版を控えて
+再起動後にactiveであることを確かめる。`--tags smartd`に絞るとNUTの復号は走らない。
+監視の内容は[tank-gen3運用](../../../../docs/operations/tank-gen3.md#ドライブ監視)を参照する。
 
 `openid_realm` roleは[group_vars/pve.yml](group_vars/pve.yml)に従い、`/etc/hosts`のAutheliaの行、realm `authelia`、
 Autheliaのadminに対応するuserと`/`のACLを管理する。client keyはApps bundleから抽出し、stdinのPerlでPVEのAPIへ渡す

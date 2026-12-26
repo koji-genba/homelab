@@ -354,7 +354,8 @@ moverのscriptとlogrotate設定は`storage_jobs` roleが配置し、`/etc/cron.
 
 スナップショットは`zfs_snapshots` roleがsanoidを導入して再開する。poolに残っているスナップショットはそのまま世代に数える。
 通知のwebhookを`nut` roleが置くため、作り直したホストでは最初に`--skip-tags zfs_snapshots`で全体を反映し、
-その後に`--tags zfs_snapshots`で反映する（未検証）。確認は[ZFSスナップショット運用](zfs-snapshots.md#確認)に従う。
+その後に`--tags zfs_snapshots`で反映する（未検証）。`pve_notifications` roleも同じwebhookを使う。
+全体の反映では`nut`の後に実行されるが、`nut`を反映する前の`--check`では`--skip-tags`に`pve_notifications`も加える。確認は[ZFSスナップショット運用](zfs-snapshots.md#確認)に従う。
 
 ## NFS exportとmarker
 
@@ -662,6 +663,48 @@ pveum acl delete / --users '<Autheliaのユーザー名>@authelia' --roles Admin
 pveum user delete '<Autheliaのユーザー名>@authelia'
 pveum realm delete authelia
 sed -i '/^192\.168\.10\.101 auth\.kojigenba-srv\.com$/d' /etc/hosts
+```
+
+## 障害通知
+
+smartdとZEDのroot宛メールは、postfixのローカル配送と`/root/.forward`の`proxmox-mail-forward`を経て
+PVEの通知に入り、vzdumpはPVEの通知を直接使う。組み込みの`default-matcher`は全件を`mail-to-root`で
+外部のメールアドレスへ送るが、pve1から外への25番ポートが通らず、届いていなかった
+（ISPの遮断と推測しているが未確認）。postfixはPVEの通知へ渡すために残し、ZEDとsmartdの設定はroot宛のままにする。
+
+pve1 Ansibleの`pve_notifications` roleが、webhook target `discord`を作り、`default-matcher`の宛先をそれに替える。
+題名を本文に、全文を添付の`message.txt`にして送る（Discordの本文は2000文字までのため）。
+送るのはseverityが`notice`・`warning`・`error`・`unknown`の通知で、root宛メールは`unknown`になる。
+バックアップ成功などの`info`は送らない。
+
+```sh
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags pve_notifications --check --diff'
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags pve_notifications'
+```
+
+反映後の試験はpve1で行い、Discordへの到着を確かめる。
+
+| 試験 | コマンド | 実機の結果 |
+| --- | --- | --- |
+| PVEのtarget | `pvesh create /cluster/notifications/targets/discord/test` | 未実施 |
+| root宛メール | `echo test \| mail -s 'pve1 mail test' root` | 未実施 |
+| smartd | 下記の一時設定 | 未実施 |
+
+smartdは、1台だけを`-M test`で書いた一時設定を1回実行する。常駐中のsmartdと`/etc/smartd.conf`は変更しない。
+
+```sh
+conf=$(mktemp)
+echo '/dev/disk/by-id/ata-ST24000DM001-3Y7103_ZXA2KJFS -a -n standby -m root -M exec /usr/share/smartmontools/smartd-runner -M test' > "$conf"
+smartd -q onecheck -c "$conf"
+rm "$conf"
+```
+
+元に戻すときは、先に`default-matcher`を削除して既定値に戻し、その後に`discord` targetを削除する
+（組み込みのmatcherは、変更後に削除すると既定値に戻る）。roleを`site.yml`に残したまま全体を反映すると再び作られる。
+
+```sh
+pvesh delete /cluster/notifications/matchers/default-matcher
+pvesh delete /cluster/notifications/endpoints/webhook/discord
 ```
 
 ## VM群の復旧

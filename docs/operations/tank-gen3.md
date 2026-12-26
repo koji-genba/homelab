@@ -83,11 +83,19 @@ DEVICESCAN以降の行は無視される。先行する個別行と同じデバ�
 DEVICESCAN -d removable -n standby -m root -M exec /usr/share/smartmontools/smartd-runner
 ```
 
-`/etc`の既存ファイルは編集前に時刻入りbackupを取る。smartd再起動後は、両serialのopen・監視登録、
+`/etc/smartd.conf`はpve1 Ansibleの`smartd` roleが[group_vars/pve.yml](../../files/infrastructure/ansible/pve1/group_vars/pve.yml)から
+生成し、置き換える前の版は時刻入りで控える。pve1上で直接編集しない。
+
+```sh
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags smartd --check --diff'
+make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags smartd'
+```
+
+smartd再起動後は、両serialのopen・監視登録、
 ERCのread/writeが7.0秒であることをjournalと`smartctl -l scterc`で確認する。
 電源断後のERC保持を前提にせず、再起動後にも確認する。
 `-W 4,45,50`は温度差4℃、45℃以上の情報ログ、50℃以上の重大ログ・通知を設定する。
-負荷停止や電源断を自動実行する設定ではない。冷却と既存のroot宛通知経路を確認する。
+負荷停止や電源断を自動実行する設定ではない。冷却と、root宛メールからDiscordに届く[通知経路](proxmox-host-recovery.md#障害通知)を確認する。
 2026-11-04に、導入時のsmartd設定とzpool cacheの時刻入りbackupを削除した。
 
 スピンダウンは使わず、EPCのstandby_zは無効のまま、PUISも有効にしない。

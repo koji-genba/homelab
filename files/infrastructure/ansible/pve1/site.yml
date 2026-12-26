@@ -23,6 +23,11 @@
     - role: nfs_exports
       tags: nfs_exports
     - nut
+    # After nut, which installs the webhook file.
+    - role: pve_notifications
+      tags: pve_notifications
+    - role: smartd
+      tags: smartd
 
 # A separate play: it needs a running Authelia, and a failure here must not stop
 # the host settings above or skip their handlers.

@@ -1,0 +1,50 @@
+---
+# The nut role deploys this file. Ansible never reads its contents.
+- name: Find the shared Discord webhook file
+  ansible.builtin.stat:
+    path: /etc/nut/discord-webhook
+    get_checksum: false
+    get_mime: false
+  register: pve_notifications_webhook
+
+- name: Require the shared Discord webhook file
+  ansible.builtin.assert:
+    quiet: true
+    that: pve_notifications_webhook.stat.exists
+    fail_msg: >-
+      /etc/nut/discord-webhook is missing. Apply the nut role first. For --check
+      on a new host, use --skip-tags pve_notifications.
+
+# The helper reads the webhook URL on pve1 and never prints it.
+- name: Compare the notification settings and apply the difference
+  ansible.builtin.command:
+    argv: [perl, -e, "{{ lookup('ansible.builtin.file', 'pve_notifications.pl') }}"]
+    stdin: "{{ {'apply': not ansible_check_mode, 'hostname': inventory_hostname} | to_json }}"
+    # Perl's $_ would otherwise be replaced with the shell's $_ variable.
+    expand_argument_vars: false
+  register: pve_notifications_apply
+  check_mode: false
+  changed_when: >-
+    pve_notifications_apply.rc == 0
+    and (pve_notifications_apply.stdout | from_json).action in ['create', 'update']
+  failed_when: false
+
+- name: Require the notification helper to succeed
+  ansible.builtin.assert:
+    quiet: true
+    that: pve_notifications_apply.rc == 0
+    fail_msg: "{{ pve_notifications_apply.stderr | default('') }}"
+
+- name: Report the notification difference without the webhook URL
+  ansible.builtin.debug:
+    msg: "{{ pve_notifications_result | dict2items | rejectattr('key', 'equalto', 'others') | items2dict }}"
+  vars:
+    pve_notifications_result: "{{ pve_notifications_apply.stdout | from_json }}"
+  when: pve_notifications_result.action != 'none'
+
+- name: Warn about other enabled notification entries
+  ansible.builtin.debug:
+    msg:
+      - WARNING. These entries are not managed here and also receive or route notifications.
+      - "{{ (pve_notifications_apply.stdout | from_json).others }}"
+  when: (pve_notifications_apply.stdout | from_json).others | length > 0

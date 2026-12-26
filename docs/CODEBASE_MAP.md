@@ -126,7 +126,7 @@ homelab/
 │   │   ├── ansible/apps/         # site.yml + 8 roles + group_vars/inventory (+ *.example)
 │   │   ├── ansible/gateway/      # registered gateway prefs: site.yml, group_vars/gateway.yml, ansible.cfg; tracked inventory/hosts.yml + example
 │   │   ├── ansible/elastiflow/   # VM 103 native packages/config + commit/checksum-pinned dashboards; separate manual apply
-│   │   ├── ansible/pve1/         # NUT, guest_startup, guest_nfs_order, vm_backup, zfs_import, zfs_scrub, mergerfs_mount, zfs_snapshots, storage_jobs, nfs_exports, openid_realm; manual apply
+│   │   ├── ansible/pve1/         # NUT, guest_startup, guest_nfs_order, vm_backup, zfs_import, zfs_scrub, mergerfs_mount, zfs_snapshots, storage_jobs, nfs_exports, pve_notifications, smartd, openid_realm; manual apply
 │   │   ├── ansible/agent/        # Agent/Runner VM OS root: site.yml, inventories, group_vars/{all,agent,runner}, roles
 │   │   │                         #   (common, docker, firewall, agent_storage, agent_stack, agent_ops, runner)
 │   │   ├── terraform/            # apps-vm, tailscale, agent-vm, runner-vm, elastiflow, tailscale-gateway, stashpad-dev (CI-validated)
@@ -546,12 +546,19 @@ The pve1 `storage_jobs` role runs between `zfs_snapshots` and `nfs_exports`. It 
 
 The pve1 `zfs_snapshots` role runs before `storage_jobs`, so a stop here leaves the old snapshot jobs in place. It requires mounted datasets, the webhook file from the `nut` role
 (existence only) and no pre-sanoid snapshot names, then installs sanoid, the timezone drop-ins, `sanoid.conf` last, and the check timer.
-Check mode only warns about old names. On a rebuilt host apply once with `--skip-tags zfs_snapshots` first.
+Check mode only warns about old names. On a rebuilt host apply once with `--skip-tags zfs_snapshots` first (add `pve_notifications` for a `--check` before `nut` has been applied).
 See the [snapshot runbook](operations/zfs-snapshots.md).
 
 The pve1 `nfs_exports` role renders `/etc/exports` from `group_vars/pve.yml`, checks exact mounts, and
 reports effective `exportfs -s` drift in check mode. Apply reloads and verifies the export table when
 the file or active exports differ. See the [NFS export runbook](operations/nfs-export.md#ansible反映手順).
+
+The pve1 `pve_notifications` role runs after `nut`. It manages the PVE webhook target `discord` and points `default-matcher` at it (no `info` severity).
+A Perl helper on pve1 reads the URL from `/etc/nut/discord-webhook`, so it never passes through Ansible. smartd and ZED keep mailing root.
+See the [notification runbook](operations/proxmox-host-recovery.md#障害通知).
+
+The pve1 `smartd` role renders `/etc/smartd.conf` from `group_vars/pve.yml` (listed disks first, `DEVICESCAN` last), restarts smartd and requires it to be active.
+See [drive monitoring](operations/tank-gen3.md#ドライブ監視).
 
 The pve1 `openid_realm` role is a separate last play, because it needs a running Authelia. It pins `auth.kojigenba-srv.com`
 in `/etc/hosts`, creates or updates realm `authelia` with the client key passed on stdin, and adds the Authelia admin's user and ACL.
