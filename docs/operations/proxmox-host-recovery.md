@@ -686,16 +686,21 @@ make ansible-apply-pve1 PVE1_ANSIBLE_ARGS='--tags pve_notifications'
 
 | 試験 | コマンド | 実機の結果 |
 | --- | --- | --- |
-| PVEのtarget | `pvesh create /cluster/notifications/targets/discord/test` | 未実施 |
-| root宛メール | `echo test \| mail -s 'pve1 mail test' root` | 未実施 |
-| smartd | 下記の一時設定 | 未実施 |
+| PVEのtarget | `pvesh create /cluster/notifications/targets/discord/test` | 2026-12-26に送信成功 |
+| root宛メール | `echo test \| mail -s 'pve1 mail test' root` | 2026-12-26に送信成功 |
+| smartd | 下記の一時設定 | 2026-12-26に送信成功 |
 
-smartdは、1台だけを`-M test`で書いた一時設定を1回実行する。常駐中のsmartdと`/etc/smartd.conf`は変更しない。
+送信成功は、コマンドの終了コードと、`journalctl -t proxmox-mail-forward`の``notified via target `discord` ``で確かめた。
+同日にpve1へ反映し、再適用はchanged=0だった。ZEDとvzdumpの実際の通知はまだ起きていないため未確認である。
+postfixに残っていた2通（バックアップ成功の通知の不達報告）は削除した。
+
+smartdは、1台だけを`-M test`で書いた一時設定を1回実行する。`-s -`と`-A -`は常駐中のsmartdの状態ファイルへ書かないための指定である。
+常駐中のsmartdと`/etc/smartd.conf`は変更しない。
 
 ```sh
 conf=$(mktemp)
 echo '/dev/disk/by-id/ata-ST24000DM001-3Y7103_ZXA2KJFS -a -n standby -m root -M exec /usr/share/smartmontools/smartd-runner -M test' > "$conf"
-smartd -q onecheck -c "$conf"
+smartd -q onecheck -s - -A - -c "$conf"
 rm "$conf"
 ```
 
