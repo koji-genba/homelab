@@ -161,3 +161,13 @@ openid_realm:
   username_claim: username
   scopes: openid profile email
   role: Administrator
+
+# #340: pve1 /etc/smartd.conf. The listed disks come before DEVICESCAN because
+# smartd ignores every line after it.
+smartd_disks:
+  - /dev/disk/by-id/ata-ST24000DM001-3Y7103_ZXA2KJFS
+  - /dev/disk/by-id/ata-ST24000DM001-3Y7103_K1N00Y6B
+smartd_disk_options: >-
+  -a -n standby -m root -M exec /usr/share/smartmontools/smartd-runner -l scterc,70,70 -W 4,45,50 -R 193
+smartd_devicescan_options: >-
+  -d removable -n standby -m root -M exec /usr/share/smartmontools/smartd-runner

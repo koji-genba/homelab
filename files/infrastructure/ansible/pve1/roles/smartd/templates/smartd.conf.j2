@@ -1,0 +1,5 @@
+# Managed by Ansible (homelab smartd role). DEVICESCAN must stay last.
+{% for disk in smartd_disks %}
+{{ disk }} {{ smartd_disk_options }}
+{% endfor %}
+DEVICESCAN {{ smartd_devicescan_options }}

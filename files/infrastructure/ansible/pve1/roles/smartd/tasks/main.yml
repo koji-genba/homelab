@@ -1,0 +1,43 @@
+---
+- name: Find the disks named in smartd.conf
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: true
+    get_checksum: false
+    get_mime: false
+  loop: "{{ smartd_disks }}"
+  register: smartd_disk_nodes
+
+- name: Require every listed disk
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - item.stat.exists
+      - item.stat.isblk | default(false)
+    fail_msg: >-
+      {{ item.item }} is not a disk on this host. Update smartd_disks in group_vars/pve.yml.
+  loop: "{{ smartd_disk_nodes.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# No validate: smartd has no syntax-only mode. Its -q showtests registers the
+# devices, which sends them the settings above.
+- name: Install smartd.conf
+  ansible.builtin.template:
+    src: smartd.conf.j2
+    dest: /etc/smartd.conf
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  notify: Restart smartd
+
+- name: Restart smartd before checking it
+  ansible.builtin.meta: flush_handlers
+
+# Runs every time, so an earlier failed restart is still reported.
+- name: Require smartd to be active
+  ansible.builtin.command:
+    argv: [systemctl, is-active, smartmontools.service]
+  changed_when: false
+  when: not ansible_check_mode
