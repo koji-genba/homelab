@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Export tools never enter the serving image. Locks target Linux amd64 / CPython 3.12.
-FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS export
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS export
 ENV HF_HUB_DISABLE_XET=1 HF_HUB_DISABLE_TELEMETRY=1 DO_NOT_TRACK=1
 WORKDIR /build
 COPY requirements.txt ./
